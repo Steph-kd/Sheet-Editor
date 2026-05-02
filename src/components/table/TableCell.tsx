@@ -1,0 +1,124 @@
+import React from 'react'
+import { CellData, RichTextSegment, cellKey, segmentsToHtml, getCellText, DEFAULT_CHAR_FORMATS } from '@/types/table'
+import { useUIStore } from '@/stores/useUIStore'
+import { useTableStore } from '@/stores/useTableStore'
+
+interface TableCellProps {
+  rowId: string
+  colId: string
+  data: CellData | undefined
+  width: number
+  rowIndex: number
+  colIndex: number
+}
+
+const areEqual = (prev: TableCellProps, next: TableCellProps) => {
+  return prev.rowId === next.rowId &&
+    prev.colId === next.colId &&
+    prev.data === next.data &&
+    prev.width === next.width &&
+    prev.rowIndex === next.rowIndex &&
+    prev.colIndex === next.colIndex
+}
+
+export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, data, width, rowIndex, colIndex }) => {
+  const selectedCell = useUIStore(s => s.selectedCell)
+  const setSelectedCell = useUIStore(s => s.setSelectedCell)
+  const setSidebarPosition = useUIStore(s => s.setSidebarPosition)
+  const isMobile = useUIStore(s => s.isMobile)
+  const sheet = useTableStore(s => s.getActiveSheet())
+  const isSelected = selectedCell?.rowId === rowId && selectedCell?.colId === colId
+
+  const handleClick = () => {
+    setSelectedCell({ rowId, colId })
+    if (sheet && !isMobile) {
+      const totalCols = sheet.colIds.length
+      const threshold = Math.ceil(totalCols / 2) - 1
+      setSidebarPosition(colIndex <= threshold ? 'left' : 'right')
+    }
+  }
+
+  const pf = data?.paragraphFormats || {}
+  const segments = data?.segments || []
+  const valign = pf.verticalAlign || 'middle'
+
+  const cellStyle: React.CSSProperties = {
+    width: '100%',
+    height: '100%',
+    display: 'flex',
+    flexDirection: 'column',
+    padding: '4px 8px',
+    textAlign: pf.textAlign as any || 'left',
+    textIndent: pf.textIndent ? `${pf.textIndent * 20}px` : undefined,
+    justifyContent: valign === 'top' ? 'flex-start' : valign === 'bottom' ? 'flex-end' : 'center',
+    ...(!isSelected ? {} : { borderLeft: '2px solid #4080FF' }),
+  }
+
+  const renderContent = () => {
+    const plainText = getCellText(data || { segments: [], paragraphFormats: {} })
+    if (!plainText) return null
+    return <div className="cell-inner-content" style={{ width: '100%', whiteSpace: 'pre-wrap' }}><RichSpan segments={segments} /></div>
+  }
+
+  return (
+    <div
+      className={`relative cursor-cell transition-colors duration-150
+        ${isSelected ? 'bg-cell-selected' : 'hover:bg-cell-hover'}`}
+      style={cellStyle}
+      onClick={handleClick}
+    >
+      {renderContent()}
+    </div>
+  )
+}, areEqual)
+
+TableCell.displayName = 'TableCell'
+
+const RichSpan: React.FC<{ segments: RichTextSegment[] }> = React.memo(({ segments }) => {
+  const paragraphs: { segments: RichTextSegment[] }[] = []
+  let current: RichTextSegment[] = []
+
+  for (const seg of segments) {
+    const parts = seg.text.split('\n')
+    for (let i = 0; i < parts.length; i++) {
+      if (i > 0) {
+        paragraphs.push({ segments: current })
+        current = []
+      }
+      if (parts[i]) {
+        current.push({ text: parts[i], formats: { ...seg.formats } })
+      }
+    }
+  }
+  if (current.length > 0) {
+    paragraphs.push({ segments: current })
+  }
+
+  if (paragraphs.length === 0) return null
+
+  return (
+    <>
+      {paragraphs.map((para, pIdx) => {
+        const indentLevel = para.segments.length > 0 ? (para.segments[0].formats.indentLevel || 0) : 0
+        return (
+          <div key={pIdx} style={indentLevel > 0 ? { marginLeft: indentLevel * 24 } : undefined}>
+            {para.segments.length > 0 ? para.segments.map((seg, i) => {
+              const style: React.CSSProperties = {}
+              if (seg.formats.bold) style.fontWeight = 'bold'
+              if (seg.formats.italic) style.fontStyle = 'italic'
+              if (seg.formats.underline && seg.formats.strikethrough) style.textDecoration = 'underline line-through'
+              else if (seg.formats.underline) style.textDecoration = 'underline'
+              else if (seg.formats.strikethrough) style.textDecoration = 'line-through'
+              if (seg.formats.fontFamily) style.fontFamily = seg.formats.fontFamily
+              if (seg.formats.fontSize) style.fontSize = `${seg.formats.fontSize}px`
+              if (seg.formats.color) style.color = seg.formats.color
+              return <span key={i} style={style}>{seg.text}</span>
+            }) : <br />}
+          </div>
+        )
+      })}
+    </>
+  )
+})
+
+RichSpan.displayName = 'RichSpan'

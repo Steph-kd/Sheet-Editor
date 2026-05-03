@@ -2,21 +2,32 @@ import { useEffect } from 'react'
 import { generateDocId } from '@/types/table'
 import { useTableStore } from '@/stores/useTableStore'
 import { loadData } from '@/services/sync'
+import { getLatestDocFromDB } from '@/services/db'
 
 export function useDocId() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
-    let docId = params.get('doc')
+    const urlDocId = params.get('doc')
 
-    if (!docId) {
-      docId = generateDocId()
-      const url = new URL(window.location.href)
-      url.searchParams.set('doc', docId)
-      window.history.replaceState({}, '', url.toString())
+    if (urlDocId) {
+      loadData(urlDocId).then(data => {
+        useTableStore.getState().initDocument(urlDocId, data)
+      })
+    } else {
+      getLatestDocFromDB().then(result => {
+        if (result) {
+          const url = new URL(window.location.href)
+          url.searchParams.set('doc', result.docId)
+          window.history.replaceState({}, '', url.toString())
+          useTableStore.getState().initDocument(result.docId, result.data)
+        } else {
+          const docId = generateDocId()
+          const url = new URL(window.location.href)
+          url.searchParams.set('doc', docId)
+          window.history.replaceState({}, '', url.toString())
+          useTableStore.getState().initDocument(docId, null)
+        }
+      })
     }
-
-    loadData(docId).then(data => {
-      useTableStore.getState().initDocument(docId, data)
-    })
   }, [])
 }

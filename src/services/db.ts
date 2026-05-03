@@ -20,12 +20,14 @@ export interface HistoryBackup {
   backupReason: 'auto' | 'manual' | 'rollback_pre'
 }
 
+const DB_NAME = 'TableEditorLocalDB'
+
 class TableDatabase extends Dexie {
   docFiles!: Table<TableFile, string>
   historyBackups!: Table<HistoryBackup, string>
 
   constructor() {
-    super('TableEditorLocalDB')
+    super(DB_NAME)
     this.version(1).stores({
       docFiles: 'id, userId, updateTime, isDeleted',
       historyBackups: 'backupId, tableId, backupTime',
@@ -33,7 +35,7 @@ class TableDatabase extends Dexie {
   }
 }
 
-export const db = new TableDatabase()
+let db = new TableDatabase()
 
 export async function saveToDB(docId: string, data: DocumentData): Promise<void> {
   try {
@@ -64,6 +66,37 @@ export async function loadFromDB(docId: string): Promise<DocumentData | null> {
   }
 }
 
+export async function getLatestDocFromDB(): Promise<{ docId: string; data: DocumentData } | null> {
+  try {
+    const record = await db.docFiles
+      .where('isDeleted')
+      .equals(0)
+      .reverse()
+      .sortBy('updateTime')
+    if (record.length === 0) {
+      const allRecords = await db.docFiles.toArray()
+      const active = allRecords.filter(r => !r.isDeleted).sort((a, b) => b.updateTime - a.updateTime)
+      if (active.length === 0) return null
+      const latest = active[0]
+      return { docId: latest.id, data: JSON.parse(latest.content) as DocumentData }
+    }
+    const latest = record[0]
+    return { docId: latest.id, data: JSON.parse(latest.content) as DocumentData }
+  } catch (e) {
+    console.warn('IndexedDB查询最新文档失败:', e)
+    try {
+      const allRecords = await db.docFiles.toArray()
+      const active = allRecords.filter(r => !r.isDeleted).sort((a, b) => b.updateTime - a.updateTime)
+      if (active.length === 0) return null
+      const latest = active[0]
+      return { docId: latest.id, data: JSON.parse(latest.content) as DocumentData }
+    } catch (e2) {
+      console.warn('IndexedDB全量查询也失败:', e2)
+      return null
+    }
+  }
+}
+
 export async function removeFromDB(docId: string): Promise<void> {
   try {
     await db.docFiles.delete(docId)
@@ -74,7 +107,7 @@ export async function removeFromDB(docId: string): Promise<void> {
 
 const MIGRATION_KEY = 'is_migrated_to_db'
 
-export async function migrateFromLocalStorage(): Promise<void> {
+async function migrateFromLocalStorage(): Promise<void> {
   try {
     const alreadyMigrated = localStorage.getItem(MIGRATION_KEY)
     if (alreadyMigrated) return
@@ -112,6 +145,18 @@ export async function migrateFromLocalStorage(): Promise<void> {
 }
 
 export async function initDatabase(): Promise<void> {
+  try {
+    await db.open()
+  } catch (e) {
+    console.warn('数据库打开失败，删除旧数据库重建:', e)
+    try {
+      await Dexie.delete(DB_NAME)
+    } catch (_) { /* 忽略删除失败 */
+    }
+    localStorage.removeItem(MIGRATION_KEY)
+    db = new TableDatabase()
+    await db.open()
+  }
   await migrateFromLocalStorage()
 }
 

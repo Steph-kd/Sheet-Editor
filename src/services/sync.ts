@@ -8,16 +8,24 @@ let localTimer: ReturnType<typeof setTimeout> | null = null
 
 export function syncToLocal(docId: string, data: DocumentData): void {
   if (localTimer) clearTimeout(localTimer)
-  localTimer = setTimeout(() => {
-    saveToLocal(docId, data)
+  localTimer = setTimeout(async () => {
+    try {
+      await saveToLocal(docId, data)
+    } catch (e) {
+      console.warn('本地同步保存失败:', e)
+    }
   }, 300)
 }
 
 export function syncToCloud(docId: string, data: DocumentData): void {
   if (!isCloudAvailable()) return
   if (syncTimer) clearTimeout(syncTimer)
-  syncTimer = setTimeout(() => {
-    saveToCloud(docId, data)
+  syncTimer = setTimeout(async () => {
+    try {
+      await saveToCloud(docId, data)
+    } catch (e) {
+      console.warn('云端同步保存失败:', e)
+    }
   }, 1000)
 }
 

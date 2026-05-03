@@ -1,4 +1,5 @@
 import React from 'react'
+import { Routes, Route } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { Sidebar } from '@/components/layout/Sidebar'
 import { MobilePanel } from '@/components/layout/MobilePanel'
@@ -12,14 +13,20 @@ import { useAutoSave } from '@/hooks/useAutoSave'
 import { useKeyboard } from '@/hooks/useKeyboard'
 import { useResponsive } from '@/hooks/useResponsive'
 import { useDocId } from '@/hooks/useDocId'
+import { requireAuth } from '@/components/auth/AuthGuard'
+import AuthCallback from '@/views/AuthCallback'
+import Login from '@/views/Login'
+import Register from '@/views/Register'
+import ForgetPassword from '@/views/ForgetPassword'
+import ResetPassword from '@/views/ResetPassword'
+import ChangePassword from '@/views/ChangePassword'
 
-const App: React.FC = () => {
+const EditorPage: React.FC = () => {
   const document = useTableStore(s => s.document)
   const confirmDialog = useUIStore(s => s.confirmDialog)
   const hideConfirmDialog = useUIStore(s => s.hideConfirmDialog)
   const sidebarVisible = useUIStore(s => s.sidebarVisible)
   const sidebarPosition = useUIStore(s => s.sidebarPosition)
-  const sidebarWidth = useUIStore(s => s.sidebarWidth)
   const isMobile = useUIStore(s => s.isMobile)
 
   useDocId()
@@ -59,6 +66,22 @@ const App: React.FC = () => {
       )}
       <Toast />
     </div>
+  )
+}
+
+const ChangePasswordAuth = requireAuth(ChangePassword)
+
+const App: React.FC = () => {
+  return (
+    <Routes>
+      <Route path="/auth/callback" element={<AuthCallback />} />
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+      <Route path="/forget-password" element={<ForgetPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/change-password" element={<ChangePasswordAuth />} />
+      <Route path="*" element={<EditorPage />} />
+    </Routes>
   )
 }
 

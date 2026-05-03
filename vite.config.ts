@@ -18,7 +18,7 @@ export default defineConfig({
       output: {
         manualChunks: {
           'vendor-react': ['react', 'react-dom'],
-          'vendor-xlsx': ['xlsx'],
+          'vendor-xlsx': ['xlsx-js-style'],
           'vendor-docx': ['docx'],
         },
       },

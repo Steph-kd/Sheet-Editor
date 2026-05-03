@@ -1,14 +1,17 @@
 import React, { useState, useRef, useEffect } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useTableStore } from '@/stores/useTableStore'
 import { useHistoryStore } from '@/stores/useHistoryStore'
 import { useUIStore } from '@/stores/useUIStore'
+import { useAuthStore } from '@/stores/useAuthStore'
 import { ExportMenu } from '@/components/common/ExportMenu'
 import { cellKey, createDefaultCellData } from '@/types/table'
 import { PasteRowCommand, PasteColCommand } from '@/commands'
-import { Undo2, Redo2, Link, MoreVertical, Rows3, Columns3 } from 'lucide-react'
+import { Undo2, Redo2, Link, MoreVertical, Rows3, Columns3, User, LogOut, KeyRound, Mail } from 'lucide-react'
 import { Tooltip } from '@/components/common/Tooltip'
 
 export const Header: React.FC = () => {
+  const navigate = useNavigate()
   const doc = useTableStore(s => s.document)
   const sheet = useTableStore(s => s.getActiveSheet())
   const renameSheet = useTableStore(s => s.renameSheet)
@@ -24,12 +27,20 @@ export const Header: React.FC = () => {
   const setSelectedRowId = useUIStore(s => s.setSelectedRowId)
   const setSelectedColId = useUIStore(s => s.setSelectedColId)
   const executeCommand = useTableStore(s => s.executeCommand)
+  const authUser = useAuthStore(s => s.user)
+  const isAuthenticated = useAuthStore(s => s.isAuthenticated)
+  const isEmailVerified = useAuthStore(s => s.isEmailVerified)
+  const logout = useAuthStore(s => s.logout)
+  const resendVerification = useAuthStore(s => s.resendVerification)
   const [editing, setEditing] = useState(false)
   const [title, setTitle] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+  const [userMenuOpen, setUserMenuOpen] = useState(false)
+  const [userMenuPos, setUserMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
   const inputRef = useRef<HTMLInputElement>(null)
   const menuBtnRef = useRef<HTMLButtonElement>(null)
+  const userBtnRef = useRef<HTMLButtonElement>(null)
 
   const handleStartEdit = () => {
     if (sheet) {
@@ -114,6 +125,45 @@ export const Header: React.FC = () => {
   const canCopyRow = !!selectedRowId
   const canCopyCol = !!selectedColId
 
+  useEffect(() => {
+    if (userMenuOpen && userBtnRef.current) {
+      const rect = userBtnRef.current.getBoundingClientRect()
+      let top = rect.bottom + 4
+      let left = rect.right - 180
+      if (left < 8) left = 8
+      if (left + 180 > window.innerWidth - 8) left = window.innerWidth - 188
+      if (top + 200 > window.innerHeight - 8) top = rect.top - 200 - 4
+      if (top < 8) top = 8
+      setUserMenuPos({ top, left })
+    }
+  }, [userMenuOpen])
+
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuOpen && userBtnRef.current && !userBtnRef.current.contains(e.target as Node)) {
+        const panel = window.document.getElementById('user-menu-panel')
+        if (panel && panel.contains(e.target as Node)) return
+        setUserMenuOpen(false)
+      }
+    }
+    if (userMenuOpen) window.document.addEventListener('mousedown', handleClickOutside)
+    return () => window.document.removeEventListener('mousedown', handleClickOutside)
+  }, [userMenuOpen])
+
+  const handleResendVerify = async () => {
+    if (authUser?.email) {
+      const ok = await resendVerification(authUser.email)
+      if (ok) showToast('验证邮件已重新发送')
+    }
+    setUserMenuOpen(false)
+  }
+
+  const handleLogout = async () => {
+    await logout()
+    setUserMenuOpen(false)
+    showToast('已退出登录')
+  }
+
   return (
     <div className="flex items-center justify-between px-4 py-2 bg-white shadow-card rounded-btn-lg mx-2 mt-2 mb-1">
       <div className="flex items-center gap-2">
@@ -177,6 +227,43 @@ export const Header: React.FC = () => {
           </button>
         </Tooltip>
         <ExportMenu />
+        <div className="w-px h-5 bg-divider mx-1" />
+        {isAuthenticated ? (
+          <div className="relative">
+            <button
+              ref={userBtnRef}
+              onClick={() => setUserMenuOpen(!userMenuOpen)}
+              className="flex items-center gap-1.5 px-2 py-1.5 text-xs text-aux hover:bg-gray-100 rounded-btn-sm transition-colors btn-press"
+            >
+              <User size={14} />
+              <span className="hidden sm:inline max-w-[100px] truncate">{authUser?.email?.split('@')[0]}</span>
+              {!isEmailVerified && <Mail size={12} className="text-amber-500" />}
+            </button>
+            {userMenuOpen && (
+              <div id="user-menu-panel" className="fixed bg-white shadow-2xl rounded-btn-lg border border-divider py-1 animate-fade-in" style={{ top: userMenuPos.top, left: userMenuPos.left, width: 180, zIndex: 99999 }}>
+                <div className="px-3 py-2 border-b border-divider">
+                  <p className="text-xs text-body truncate">{authUser?.email}</p>
+                  {!isEmailVerified && (
+                    <button onClick={handleResendVerify} className="text-amber-500 text-[10px] hover:underline mt-0.5">邮箱未验证，点击重发</button>
+                  )}
+                </div>
+                <button onClick={() => { navigate('/change-password'); setUserMenuOpen(false) }} className="w-full flex items-center gap-2 text-left text-xs px-3 py-2.5 text-body hover:bg-gray-50 transition-colors">
+                  <KeyRound size={14} />
+                  <span>修改密码</span>
+                </button>
+                <button onClick={handleLogout} className="w-full flex items-center gap-2 text-left text-xs px-3 py-2.5 text-red-500 hover:bg-red-50 transition-colors">
+                  <LogOut size={14} />
+                  <span>退出登录</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center gap-1">
+            <button onClick={() => navigate('/login')} className="px-2.5 py-1.5 text-xs text-aux hover:bg-gray-100 rounded-btn-sm transition-colors btn-press">登录</button>
+            <button onClick={() => navigate('/register')} className="px-2.5 py-1.5 text-xs text-white bg-primary hover:bg-blue-600 rounded-btn-sm transition-colors btn-press">注册</button>
+          </div>
+        )}
       </div>
     </div>
   )

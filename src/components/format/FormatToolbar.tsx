@@ -4,6 +4,7 @@ import { useUIStore } from '@/stores/useUIStore'
 import { FormatParagraphCommand, FormatCharCommand } from '@/commands'
 import { cellKey, FONT_OPTIONS, PRESET_COLORS, PRESET_COLOR_NAMES, SIDEBAR_BG_COLORS, FONT_SIZE_OPTIONS, createDefaultCellData, htmlToSegments, segmentsToHtml, RichTextSegment, CharFormats, DEFAULT_CHAR_FORMATS, getCellText } from '@/types/table'
 import { Tooltip } from '@/components/common/Tooltip'
+import { useFormatBrush } from '@/hooks/useFormatBrush'
 import {
   Bold, Italic, Underline, Strikethrough,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
@@ -107,6 +108,51 @@ function applyStyleToRange(range: Range, styleProp: string, styleValue: string) 
         newSpan.style.cssText = parent.style.cssText
       }
       newSpan.style.setProperty(styleProp, styleValue)
+      newSpan.textContent = selected
+      const parentEl = textNode.parentNode!
+      if (before) parentEl.insertBefore(document.createTextNode(before), textNode)
+      parentEl.insertBefore(newSpan, textNode)
+      if (after) parentEl.insertBefore(document.createTextNode(after), textNode)
+      parentEl.removeChild(textNode)
+    }
+  }
+}
+
+function adjustFontSizeInRange(range: Range, delta: number) {
+  if (range.collapsed) return
+  const editor = findEditorElement(range.commonAncestorContainer)
+  if (!editor) return
+  const textNodes: Text[] = []
+  const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, null)
+  let node: Node | null
+  while ((node = walker.nextNode())) {
+    if (range.intersectsNode(node) && node.textContent) {
+      textNodes.push(node as Text)
+    }
+  }
+  for (const textNode of textNodes) {
+    const parent = textNode.parentElement
+    if (!parent) continue
+    const startOffset = textNode === range.startContainer ? range.startOffset : 0
+    const endOffset = textNode === range.endContainer ? range.endOffset : (textNode.textContent?.length || 0)
+    if (startOffset >= endOffset) continue
+    const textContent = textNode.textContent || ''
+    const isFullySelected = startOffset === 0 && endOffset === textContent.length
+    if (isFullySelected && parent.tagName === 'SPAN' && parent.childNodes.length === 1) {
+      const currentSize = parseInt(parent.style.fontSize) || 14
+      const newSize = Math.max(8, Math.min(72, currentSize + delta))
+      parent.style.fontSize = `${newSize}px`
+    } else {
+      const before = textContent.substring(0, startOffset)
+      const selected = textContent.substring(startOffset, endOffset)
+      const after = textContent.substring(endOffset)
+      const newSpan = document.createElement('span')
+      if (parent.tagName === 'SPAN' && parent.style.cssText) {
+        newSpan.style.cssText = parent.style.cssText
+      }
+      const currentSize = parseInt(newSpan.style.fontSize) || parseInt(getComputedStyle(parent).fontSize) || 14
+      const newSize = Math.max(8, Math.min(72, currentSize + delta))
+      newSpan.style.fontSize = `${newSize}px`
       newSpan.textContent = selected
       const parentEl = textNode.parentNode!
       if (before) parentEl.insertBefore(document.createTextNode(before), textNode)
@@ -277,37 +323,57 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
   const sheet = useTableStore(s => s.getActiveSheet())
   const executeCommand = useTableStore(s => s.executeCommand)
   const [charFormats, setCharFormats] = useState<CharFormats>({ ...DEFAULT_CHAR_FORMATS })
+  const formatBrush = useFormatBrush()
+  const formatBrushRef = useRef(formatBrush)
+  formatBrushRef.current = formatBrush
+  const applyCharFormatRef = useRef<((patch: Partial<CharFormats>) => void) | null>(null)
+  const charFormatsRef = useRef(charFormats)
+  charFormatsRef.current = charFormats
+  const brushClickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
-    if (selectedCell && sheet) {
-      const data = sheet.cells[cellKey(selectedCell.rowId, selectedCell.colId)] || createDefaultCellData()
-      const segs = data.segments
-      if (segs.length > 0) {
-        const sel = window.getSelection()
-        if (sel && !sel.isCollapsed && editorRef.current?.contains(sel.anchorNode)) {
-          setCharFormats({
-            fontFamily: document.queryCommandValue('fontName')?.replace(/['"]/g, '') || segs[segs.length - 1].formats.fontFamily || DEFAULT_CHAR_FORMATS.fontFamily,
-            fontSize: segs.reduce((acc, s) => s.formats.fontSize || acc, DEFAULT_CHAR_FORMATS.fontSize!),
-            color: document.queryCommandValue('foreColor') || segs.reduce((acc, s) => s.formats.color || acc, DEFAULT_CHAR_FORMATS.color!),
-            bold: document.queryCommandState('bold'),
-            italic: document.queryCommandState('italic'),
-            underline: document.queryCommandState('underline'),
-            strikethrough: document.queryCommandState('strikeThrough'),
-          })
+    if (selectedCell) {
+      const currentSheet = useTableStore.getState().getActiveSheet()
+      if (currentSheet) {
+        const data = currentSheet.cells[cellKey(selectedCell.rowId, selectedCell.colId)] || createDefaultCellData()
+        const segs = data.segments
+        if (segs.length > 0) {
+          const sel = window.getSelection()
+          if (sel && !sel.isCollapsed && editorRef.current?.contains(sel.anchorNode)) {
+            setCharFormats({
+              fontFamily: document.queryCommandValue('fontName')?.replace(/['"]/g, '') || segs[segs.length - 1].formats.fontFamily || DEFAULT_CHAR_FORMATS.fontFamily,
+              fontSize: segs.reduce((acc, s) => s.formats.fontSize || acc, DEFAULT_CHAR_FORMATS.fontSize!),
+              color: document.queryCommandValue('foreColor') || segs.reduce((acc, s) => s.formats.color || acc, DEFAULT_CHAR_FORMATS.color!),
+              bold: document.queryCommandState('bold'),
+              italic: document.queryCommandState('italic'),
+              underline: document.queryCommandState('underline'),
+              strikethrough: document.queryCommandState('strikeThrough'),
+            })
+          } else {
+            const lastSeg = segs[segs.length - 1]
+            setCharFormats(lastSeg ? { ...lastSeg.formats } : { ...DEFAULT_CHAR_FORMATS })
+          }
         } else {
-          const lastSeg = segs[segs.length - 1]
-          setCharFormats(lastSeg ? { ...lastSeg.formats } : { ...DEFAULT_CHAR_FORMATS })
+          setCharFormats({ ...DEFAULT_CHAR_FORMATS })
         }
-      } else {
-        setCharFormats({ ...DEFAULT_CHAR_FORMATS })
       }
     }
-  }, [selectedCell, sheet])
+  }, [selectedCell])
 
   useEffect(() => {
+    const rgbToHex = (rgb: string): string => {
+      if (rgb.startsWith('#')) return rgb.toLowerCase()
+      const match = rgb.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/)
+      if (match) {
+        return '#' + [match[1], match[2], match[3]].map(x => parseInt(x).toString(16).padStart(2, '0')).join('')
+      }
+      return rgb
+    }
     const updateFormats = () => {
       const sel = window.getSelection()
-      if (sel && !sel.isCollapsed && editorRef.current?.contains(sel.anchorNode)) {
+      if (!sel || !editorRef.current?.contains(sel.anchorNode)) return
+
+      if (!sel.isCollapsed) {
         const sc = useUIStore.getState().selectedCell
         const sh = useTableStore.getState().getActiveSheet()
         let fontSizeFromData = DEFAULT_CHAR_FORMATS.fontSize
@@ -335,6 +401,45 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
           underline: document.queryCommandState('underline'),
           strikethrough: document.queryCommandState('strikeThrough'),
         }))
+      } else {
+        const node = sel.anchorNode
+        let spanEl: HTMLElement | null = null
+        if (node) {
+          let el: HTMLElement | null = node.nodeType === Node.ELEMENT_NODE
+            ? node as HTMLElement
+            : node.parentElement
+          while (el && el !== editorRef.current) {
+            if (el.tagName === 'SPAN' && el.style.cssText) {
+              spanEl = el
+              break
+            }
+            el = el.parentElement
+          }
+        }
+
+        if (spanEl) {
+          const computed = window.getComputedStyle(spanEl)
+          setCharFormats({
+            fontFamily: spanEl.style.fontFamily?.replace(/['"]/g, '') || DEFAULT_CHAR_FORMATS.fontFamily,
+            fontSize: spanEl.style.fontSize ? parseInt(spanEl.style.fontSize) : DEFAULT_CHAR_FORMATS.fontSize,
+            color: spanEl.style.color ? rgbToHex(spanEl.style.color) : DEFAULT_CHAR_FORMATS.color,
+            bold: computed.fontWeight === 'bold' || parseInt(computed.fontWeight) >= 700,
+            italic: computed.fontStyle === 'italic',
+            underline: (computed.textDecorationLine as string)?.includes('underline') || false,
+            strikethrough: (computed.textDecorationLine as string)?.includes('line-through') || false,
+          })
+        } else {
+          const sc = useUIStore.getState().selectedCell
+          const sh = useTableStore.getState().getActiveSheet()
+          if (sc && sh) {
+            const data = sh.cells[cellKey(sc.rowId, sc.colId)]
+            if (data && data.segments.length > 0) {
+              setCharFormats({ ...data.segments[data.segments.length - 1].formats })
+            } else {
+              setCharFormats({ ...DEFAULT_CHAR_FORMATS })
+            }
+          }
+        }
       }
     }
     document.addEventListener('selectionchange', updateFormats)
@@ -411,6 +516,114 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
       fontSize: patch.fontSize || charFormats.fontSize,
     })
   }, [selectedCell, sheet, editorRef, executeCommand, restoreSelection, syncToStore, ensureSelection])
+
+  applyCharFormatRef.current = applyCharFormat
+
+  const adjustFontSize = useCallback((increase: boolean) => {
+    if (!selectedCell || !sheet || !editorRef.current) return
+    const editor = editorRef.current
+    const delta = increase ? 2 : -2
+
+    if (ensureSelection()) {
+      const offsets = saveSelectionOffsets(editor)
+      const sel = window.getSelection()
+      if (sel && !sel.isCollapsed && editor.contains(sel.anchorNode)) {
+        const range = sel.getRangeAt(0)
+        adjustFontSizeInRange(range, delta)
+      }
+      restoreSelectionOffsets(editor, offsets)
+      syncToStore()
+    }
+
+    let newFontSize: number | undefined
+    const currentSel = window.getSelection()
+    if (currentSel && editor.contains(currentSel.anchorNode)) {
+      const node = currentSel.anchorNode
+      let el: HTMLElement | null = node?.nodeType === Node.ELEMENT_NODE
+        ? node as HTMLElement
+        : (node?.parentElement ?? null)
+      while (el && el !== editorRef.current) {
+        if (el.tagName === 'SPAN' && el.style.fontSize) {
+          newFontSize = parseInt(el.style.fontSize)
+          break
+        }
+        el = el.parentElement
+      }
+    }
+
+    if (newFontSize !== undefined) {
+      setCharFormats(prev => ({ ...prev, fontSize: newFontSize }))
+    } else {
+      setCharFormats(prev => ({
+        ...prev,
+        fontSize: Math.max(8, Math.min(72, (prev.fontSize || 14) + delta))
+      }))
+    }
+  }, [selectedCell, sheet, editorRef, ensureSelection, syncToStore])
+
+  const handleFormatBrushClick = useCallback(() => {
+    if (brushClickTimerRef.current) {
+      clearTimeout(brushClickTimerRef.current)
+    }
+    brushClickTimerRef.current = setTimeout(() => {
+      brushClickTimerRef.current = null
+      const fb = formatBrushRef.current
+      const cf = charFormatsRef.current
+      if (fb.isActive) {
+        fb.reset()
+      } else {
+        fb.copyFormat(cf)
+      }
+    }, 250)
+  }, [])
+
+  const handleFormatBrushDoubleClick = useCallback(() => {
+    if (brushClickTimerRef.current) {
+      clearTimeout(brushClickTimerRef.current)
+      brushClickTimerRef.current = null
+    }
+    const fb = formatBrushRef.current
+    const cf = charFormatsRef.current
+    if (fb.isActive && fb.isPersistent) {
+      fb.reset()
+    } else {
+      fb.copyFormat(cf)
+      fb.togglePersistent()
+    }
+  }, [])
+
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    const handleMouseUp = () => {
+      const fb = formatBrushRef.current
+      if (!fb.isActive) return
+      requestAnimationFrame(() => {
+        const sel = window.getSelection()
+        if (sel && editor.contains(sel.anchorNode)) {
+          const formats = fb.applyFormat()
+          if (formats && applyCharFormatRef.current) {
+            applyCharFormatRef.current(formats)
+          }
+        }
+      })
+    }
+    editor.addEventListener('mouseup', handleMouseUp)
+    return () => editor.removeEventListener('mouseup', handleMouseUp)
+  }, [editorRef, selectedCell])
+
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    if (formatBrush.isActive) {
+      editor.style.cursor = 'copy'
+    } else {
+      editor.style.cursor = ''
+    }
+    return () => {
+      if (editor) editor.style.cursor = ''
+    }
+  }, [formatBrush.isActive, editorRef])
 
   const applyParagraphFormat = useCallback((patch: Record<string, any>) => {
     if (!selectedCell || !sheet) return
@@ -565,7 +778,29 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
       <div className="flex items-center gap-2 flex-wrap">
         <Dropdown value={charFormats.fontFamily || '宋体'} options={FONT_OPTIONS} onChange={v => applyCharFormat({ fontFamily: v })} width={120} />
         <Dropdown value={String(charFormats.fontSize || 14)} options={FONT_SIZE_OPTIONS.map(s => ({ label: `${s}px`, value: String(s) }))} onChange={v => applyCharFormat({ fontSize: Number(v) })} width={72} displayValue={`${charFormats.fontSize || 14}px`} />
+        <div className="flex flex-col items-center gap-0.5">
+          <Tooltip text="增大字号" position="bottom">
+            <button onMouseDown={preventBlur} onClick={() => adjustFontSize(true)} className="px-1.5 py-0.5 rounded-btn-sm text-aux hover:bg-gray-100 hover:text-body transition-colors btn-press text-[13px] font-bold leading-tight">
+              A<sup>+</sup>
+            </button>
+          </Tooltip>
+          <Tooltip text="减小字号" position="bottom">
+            <button onMouseDown={preventBlur} onClick={() => adjustFontSize(false)} className="px-1.5 py-0.5 rounded-btn-sm text-aux hover:bg-gray-100 hover:text-body transition-colors btn-press text-[13px] font-bold leading-tight">
+              A<sub>−</sub>
+            </button>
+          </Tooltip>
+        </div>
         <ColorPicker color={charFormats.color || '#334155'} onChange={c => applyCharFormat({ color: c })} />
+        <Tooltip text={formatBrush.isActive ? (formatBrush.isPersistent ? '格式刷（连续模式）' : '格式刷（点击应用）') : '格式刷'} subText={formatBrush.isActive ? '按Esc退出' : '双击切换连续模式'} position="bottom">
+          <button
+            onMouseDown={preventBlur}
+            onClick={handleFormatBrushClick}
+            onDoubleClick={handleFormatBrushDoubleClick}
+            className={`p-2 rounded-btn-sm transition-colors btn-press ${formatBrush.isActive ? 'bg-blue-100 text-primary' : 'text-aux hover:bg-gray-100 hover:text-body'}`}
+          >
+            <Paintbrush size={16} />
+          </button>
+        </Tooltip>
       </div>
       <div className="flex items-center gap-1 flex-wrap">
         <FormatBtn id="format-bold" active={charFormats.bold || false} onClick={() => applyCharFormat({ bold: !charFormats.bold })} icon={<Bold size={16} />} label="加粗" />
@@ -619,11 +854,13 @@ const ColorPicker: React.FC<{ color: string; onChange: (c: string) => void }> = 
     if (open && ref.current) {
       const btnRect = ref.current.getBoundingClientRect()
       const panelWidth = 220
-      let top = btnRect.bottom + 6, left = btnRect.left
+      const panelEl = document.getElementById('color-picker-panel')
+      const actualHeight = panelEl ? panelEl.offsetHeight : 280
+      let top = btnRect.top - actualHeight - 4
+      let left = btnRect.right - panelWidth
+      if (top < 8) top = btnRect.bottom + 4
       if (left + panelWidth > window.innerWidth - 8) left = window.innerWidth - panelWidth - 8
       if (left < 8) left = 8
-      if (top + 340 > window.innerHeight - 8) top = btnRect.top - 346
-      if (top < 8) top = 8
       setPanelPos({ top, left })
     }
   }, [open])
@@ -654,7 +891,7 @@ const ColorPicker: React.FC<{ color: string; onChange: (c: string) => void }> = 
 
   return (
     <div className="relative" ref={ref}>
-      <Tooltip text="字体颜色">
+      <Tooltip text="字体颜色" position="bottom">
         <button onMouseDown={preventBlur} onClick={() => setOpen(!open)} className="p-2 rounded-btn-sm text-aux hover:bg-gray-100 hover:text-body transition-colors btn-press">
           <Palette size={16} style={{ color }} />
         </button>

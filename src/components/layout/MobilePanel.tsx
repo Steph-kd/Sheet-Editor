@@ -6,6 +6,35 @@ import { cellKey, createDefaultCellData, getCellText, segmentsToHtml, htmlToSegm
 import { EditCellCommand } from '@/commands'
 import { X } from 'lucide-react'
 
+const MAX_IMAGE_SIZE_MOBILE = 20 * 1024 * 1024
+
+function readFileAsBase64Mobile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+function insertImageAtCursorMobile(editor: HTMLDivElement, src: string) {
+  editor.focus()
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  const range = sel.getRangeAt(0)
+  range.deleteContents()
+  const img = document.createElement('img')
+  img.src = src
+  img.setAttribute('data-cell-image', 'true')
+  img.style.maxWidth = '100%'
+  img.style.height = 'auto'
+  range.insertNode(img)
+  range.setStartAfter(img)
+  range.collapse(true)
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+
 export const MobilePanel: React.FC = () => {
   const selectedCell = useUIStore(s => s.selectedCell)
   const isMobile = useUIStore(s => s.isMobile)
@@ -75,6 +104,49 @@ export const MobilePanel: React.FC = () => {
     executeCommand(new EditCellCommand(selectedCell.rowId, selectedCell.colId, oldSegments, newSegments))
   }, [selectedCell, sheet, executeCommand])
 
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const clipboardData = e.clipboardData
+    if (!clipboardData) return
+
+    const imageFiles: File[] = []
+    for (let i = 0; i < clipboardData.files.length; i++) {
+      const file = clipboardData.files[i]
+      if (file.type.startsWith('image/')) {
+        imageFiles.push(file)
+      }
+    }
+
+    if (imageFiles.length === 0) {
+      for (let i = 0; i < clipboardData.items.length; i++) {
+        const item = clipboardData.items[i]
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (file) imageFiles.push(file)
+        }
+      }
+    }
+
+    if (imageFiles.length > 0) {
+      e.preventDefault()
+      const editor = editorRef.current
+      if (!editor) return
+
+      const oversized = imageFiles.find(f => f.size > MAX_IMAGE_SIZE_MOBILE)
+      if (oversized) {
+        alert(`图片「${oversized.name}」超过 20MB 限制，请压缩后重试`)
+        return
+      }
+
+      (async () => {
+        for (const file of imageFiles) {
+          const base64 = await readFileAsBase64Mobile(file)
+          insertImageAtCursorMobile(editor, base64)
+        }
+        handleInput()
+      })()
+    }
+  }, [handleInput])
+
   const handleDragStart = (e: React.TouchEvent) => {
     dragging.current = true
     startY.current = e.touches[0].clientY
@@ -128,6 +200,7 @@ export const MobilePanel: React.FC = () => {
           contentEditable
           suppressContentEditableWarning
           onInput={handleInput}
+          onPaste={handlePaste}
           onFocus={() => setIsEditing(true)}
           onBlur={() => setIsEditing(false)}
           className="w-full border border-divider rounded-btn-sm p-2 text-sm text-body focus:outline-none focus:border-primary overflow-auto"

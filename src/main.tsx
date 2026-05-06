@@ -5,6 +5,8 @@ import App from './App'
 import './styles/globals.css'
 import { initDatabase } from './services/db'
 import { useAuthSubscription } from './stores/useAuthStore'
+import { startAutoSync, stopAutoSync } from './services/syncEngine'
+import { isSyncEnabled } from './utils/syncSwitch'
 
 const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { initAuth, setup } = useAuthSubscription()
@@ -24,12 +26,26 @@ const AuthInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) 
   return <>{children}</>
 }
 
+const SyncInitializer: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  useEffect(() => {
+    if (!isSyncEnabled()) return
+    startAutoSync()
+    return () => {
+      stopAutoSync()
+    }
+  }, [])
+
+  return <>{children}</>
+}
+
 initDatabase().then(() => {
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
       <BrowserRouter>
         <AuthInitializer>
-          <App />
+          <SyncInitializer>
+            <App />
+          </SyncInitializer>
         </AuthInitializer>
       </BrowserRouter>
     </React.StrictMode>,

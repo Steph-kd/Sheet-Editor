@@ -22,3 +22,22 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# 同步日志
+sync-debug.log
+sync-error.log
+
+# Electron打包产物
+out/
+*.exe
+*.msi
+*.dmg
+*.deb
+*.AppImage
+
+# Electron Forge
+.electron/
+
+# Capacitor
+android/
+ios/

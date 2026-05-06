@@ -6,6 +6,36 @@ import { cellKey, createDefaultCellData, getCellText, segmentsToHtml, htmlToSegm
 import { EditCellCommand } from '@/commands'
 import { X } from 'lucide-react'
 
+const MAX_IMAGE_SIZE = 20 * 1024 * 1024
+const MAX_DOC_SIZE = 50 * 1024 * 1024
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = reject
+    reader.readAsDataURL(file)
+  })
+}
+
+function insertImageAtCursor(editor: HTMLDivElement, src: string) {
+  editor.focus()
+  const sel = window.getSelection()
+  if (!sel || sel.rangeCount === 0) return
+  const range = sel.getRangeAt(0)
+  range.deleteContents()
+  const img = document.createElement('img')
+  img.src = src
+  img.setAttribute('data-cell-image', 'true')
+  img.style.maxWidth = '100%'
+  img.style.height = 'auto'
+  range.insertNode(img)
+  range.setStartAfter(img)
+  range.collapse(true)
+  sel.removeAllRanges()
+  sel.addRange(range)
+}
+
 const SIDEBAR_BG_KEY = 'sidebar_bg_color'
 
 function getStoredSidebarBg(): string {
@@ -107,6 +137,54 @@ export const Sidebar: React.FC = () => {
     }
   }, [handleInput])
 
+  const handlePaste = useCallback((e: React.ClipboardEvent) => {
+    const clipboardData = e.clipboardData
+    if (!clipboardData) return
+
+    const imageFiles: File[] = []
+    for (let i = 0; i < clipboardData.files.length; i++) {
+      const file = clipboardData.files[i]
+      if (file.type.startsWith('image/')) {
+        imageFiles.push(file)
+      }
+    }
+
+    if (imageFiles.length === 0) {
+      for (let i = 0; i < clipboardData.items.length; i++) {
+        const item = clipboardData.items[i]
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile()
+          if (file) imageFiles.push(file)
+        }
+      }
+    }
+
+    if (imageFiles.length > 0) {
+      e.preventDefault()
+      const editor = editorRef.current
+      if (!editor) return
+
+      const oversized = imageFiles.find(f => f.size > MAX_IMAGE_SIZE)
+      if (oversized) {
+        alert(`图片「${oversized.name}」超过 20MB 限制，请压缩后重试`)
+        return
+      }
+
+      (async () => {
+        for (const file of imageFiles) {
+          const base64 = await readFileAsBase64(file)
+          insertImageAtCursor(editor, base64)
+        }
+        handleInput()
+
+        const docSize = new Blob([JSON.stringify(useTableStore.getState().getActiveSheet())]).size
+        if (docSize > MAX_DOC_SIZE) {
+          alert('文档数据已超过 50MB，建议移除部分图片以保证性能')
+        }
+      })()
+    }
+  }, [handleInput])
+
   const handleWidthDragStart = (e: React.MouseEvent) => {
     e.preventDefault()
     widthDragRef.current = { startX: e.clientX, startWidth: sidebarWidth }
@@ -170,6 +248,7 @@ export const Sidebar: React.FC = () => {
           suppressContentEditableWarning
           onInput={handleInput}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
           onFocus={() => setIsEditing(true)}
           onBlur={() => setIsEditing(false)}
           className="w-full border-2 border-primary/30 rounded-btn-sm p-3 text-sm text-body focus:outline-none focus:border-primary overflow-auto bg-white shadow-sm"

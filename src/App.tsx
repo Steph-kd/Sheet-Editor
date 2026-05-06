@@ -7,12 +7,16 @@ import { SheetTabs } from '@/components/sheets/SheetTabs'
 import { TableEditor } from '@/components/table/TableEditor'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Toast } from '@/components/common/Toast'
+import { TitleBar, TopbarHoverPicker } from '@/components/layout/TitleBar'
 import { useUIStore } from '@/stores/useUIStore'
 import { useTableStore } from '@/stores/useTableStore'
+import { useAppearanceStore } from '@/stores/useAppearanceStore'
 import { useAutoSave } from '@/hooks/useAutoSave'
 import { useKeyboard } from '@/hooks/useKeyboard'
 import { useResponsive } from '@/hooks/useResponsive'
 import { useDocId } from '@/hooks/useDocId'
+import { useNetworkStatus } from '@/hooks/useNetworkStatus'
+import { usePrivateModeDetection } from '@/hooks/usePrivateModeDetection'
 import { requireAuth } from '@/components/auth/AuthGuard'
 import AuthCallback from '@/views/AuthCallback'
 import Login from '@/views/Login'
@@ -28,11 +32,14 @@ const EditorPage: React.FC = () => {
   const sidebarVisible = useUIStore(s => s.sidebarVisible)
   const sidebarPosition = useUIStore(s => s.sidebarPosition)
   const isMobile = useUIStore(s => s.isMobile)
+  const topbarBg = useAppearanceStore(s => s.topbarBg)
 
   useDocId()
   useAutoSave()
   useKeyboard()
   useResponsive()
+  useNetworkStatus()
+  usePrivateModeDetection()
 
   if (!document) {
     return (
@@ -46,8 +53,12 @@ const EditorPage: React.FC = () => {
 
   return (
     <div className="h-screen flex flex-col bg-bg overflow-hidden">
-      <Header />
-      <SheetTabs />
+      <TitleBar />
+      <div className="relative topbar-hover-zone" style={{ backgroundColor: topbarBg, transition: 'background-color 0.2s ease' }}>
+        <Header />
+        <SheetTabs />
+        <TopbarHoverPicker />
+      </div>
       <div className="flex-1 mx-2 mb-2 overflow-hidden flex min-h-0">
         {showSidebar && sidebarPosition === 'left' && <Sidebar />}
         <div className="flex-1 bg-white rounded-btn-lg shadow-card overflow-hidden min-w-0 flex flex-col">

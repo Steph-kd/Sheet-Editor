@@ -1,6 +1,26 @@
 import { useState, useCallback, useEffect } from 'react'
 import { CharFormats } from '@/types/table'
 
+const formatBrushState = {
+  isActive: false,
+  copiedFormats: null as CharFormats | null,
+  isPersistent: false,
+}
+
+export function getFormatBrushState() {
+  return formatBrushState
+}
+
+export function consumeFormatBrush(): CharFormats | null {
+  if (!formatBrushState.isActive || !formatBrushState.copiedFormats) return null
+  const result = { ...formatBrushState.copiedFormats }
+  if (!formatBrushState.isPersistent) {
+    formatBrushState.isActive = false
+    formatBrushState.copiedFormats = null
+  }
+  return result
+}
+
 export function useFormatBrush() {
   const [isActive, setIsActive] = useState(false)
   const [isPersistent, setIsPersistent] = useState(false)
@@ -10,6 +30,9 @@ export function useFormatBrush() {
     setCopiedFormats({ ...formats })
     setIsActive(true)
     setIsPersistent(false)
+    formatBrushState.isActive = true
+    formatBrushState.copiedFormats = { ...formats }
+    formatBrushState.isPersistent = false
   }, [])
 
   const applyFormat = useCallback((): CharFormats | null => {
@@ -18,6 +41,8 @@ export function useFormatBrush() {
     if (!isPersistent) {
       setIsActive(false)
       setCopiedFormats(null)
+      formatBrushState.isActive = false
+      formatBrushState.copiedFormats = null
     }
     return result
   }, [copiedFormats, isPersistent])
@@ -26,10 +51,14 @@ export function useFormatBrush() {
     setIsActive(false)
     setIsPersistent(false)
     setCopiedFormats(null)
+    formatBrushState.isActive = false
+    formatBrushState.isPersistent = false
+    formatBrushState.copiedFormats = null
   }, [])
 
   const togglePersistent = useCallback(() => {
     setIsPersistent(prev => !prev)
+    formatBrushState.isPersistent = !formatBrushState.isPersistent
   }, [])
 
   useEffect(() => {

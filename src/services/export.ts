@@ -1,5 +1,5 @@
 import * as XLSX from 'xlsx-js-style'
-import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, WidthType, AlignmentType } from 'docx'
+import { Document, Packer, Paragraph, Table, TableRow, TableCell, TextRun, ImageRun, WidthType, AlignmentType } from 'docx'
 import { saveAs } from 'file-saver'
 import { Sheet, CellData, RichTextSegment, cellKey, getCellText, CharFormats, DEFAULT_CHAR_FORMATS } from '@/types/table'
 
@@ -72,7 +72,13 @@ export function exportToExcel(sheet: Sheet): void {
     const row: string[] = []
     sheet.colIds.forEach(colId => {
       const cell = sheet.cells[cellKey(rowId, colId)]
-      row.push(cell ? getCellText(cell) : '')
+      if (cell) {
+        const hasImage = cell.segments.some(s => s.image)
+        const text = getCellText(cell)
+        row.push(hasImage ? (text.replace(/\u200B/g, '').trim() ? text.replace(/\u200B/g, '') + '[图片]' : '[图片]') : text)
+      } else {
+        row.push('')
+      }
     })
     wsData.push(row)
   })
@@ -158,6 +164,24 @@ export async function exportToWord(sheet: Sheet): Promise<void> {
           })
         } else {
           segments.forEach((seg) => {
+            if (seg.image) {
+              try {
+                const base64Data = seg.image.src.split(',')[1]
+                if (base64Data) {
+                  const imageBuffer = Uint8Array.from(atob(base64Data), c => c.charCodeAt(0))
+                  const colWidth = sheet.columnWidths[colId] || 120
+                  const imgWidth = Math.min(colWidth * 0.8 * 15, 480)
+                  textRuns.push(new ImageRun({
+                    data: imageBuffer,
+                    transformation: { width: imgWidth, height: imgWidth * 0.75 },
+                  }))
+                  textRuns.push(new TextRun({ text: '', break: 1 }))
+                }
+              } catch {
+                textRuns.push(new TextRun({ text: '[图片]', size: 14 }))
+              }
+              return
+            }
             const lines = seg.text.split('\n')
             lines.forEach((line, lineIdx) => {
               const runOpts: any = {

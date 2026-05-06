@@ -23,6 +23,11 @@ export interface ParagraphFormats {
 export interface RichTextSegment {
   text: string
   formats: CharFormats
+  image?: {
+    src: string
+    width?: number
+    height?: number
+  }
 }
 
 export interface CellData {
@@ -243,7 +248,7 @@ export function segmentsToHtml(segments: RichTextSegment[]): string {
         current = []
       }
       if (parts[i]) {
-        current.push({ text: parts[i], formats: { ...seg.formats } })
+        current.push({ text: parts[i], formats: { ...seg.formats }, image: seg.image ? { ...seg.image } : undefined })
       }
     }
   }
@@ -267,6 +272,10 @@ export function segmentsToHtml(segments: RichTextSegment[]): string {
       if (seg.formats.fontSize) style += `font-size:${seg.formats.fontSize}px;`
       if (seg.formats.color) style += `color:${seg.formats.color};`
       const escapedText = seg.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      if (seg.image) {
+        const imgStyle = `max-width:100%;height:auto;`
+        return `<img src="${seg.image.src}" data-cell-image="true" style="${imgStyle}" />`
+      }
       if (style) return `<span style="${style}">${escapedText}</span>`
       return escapedText
     }).join('')
@@ -323,6 +332,18 @@ export function htmlToSegments(html: string): RichTextSegment[] {
       return
     }
 
+    if (tag === 'img') {
+      const src = el.getAttribute('src') || ''
+      if (src) {
+        segments.push({
+          text: '\u200B',
+          formats: { ...inheritedFormats },
+          image: { src },
+        })
+      }
+      return
+    }
+
     if ((tag === 'div' || tag === 'p') && el.parentNode === container && segments.length > 0) {
       const lastSeg = segments[segments.length - 1]
       if (!lastSeg.text.endsWith('\n')) {
@@ -348,10 +369,10 @@ function mergeSegments(segments: RichTextSegment[]): RichTextSegment[] {
   for (let i = 1; i < segments.length; i++) {
     const prev = result[result.length - 1]
     const curr = segments[i]
-    if (formatsEqual(prev.formats, curr.formats)) {
+    if (!prev.image && !curr.image && segmentsEqual(prev, curr)) {
       prev.text += curr.text
     } else {
-      result.push({ text: curr.text, formats: { ...curr.formats } })
+      result.push({ text: curr.text, formats: { ...curr.formats }, image: curr.image ? { ...curr.image } : undefined })
     }
   }
   return result
@@ -359,4 +380,33 @@ function mergeSegments(segments: RichTextSegment[]): RichTextSegment[] {
 
 function formatsEqual(a: CharFormats, b: CharFormats): boolean {
   return a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.strikethrough === b.strikethrough && a.fontFamily === b.fontFamily && a.fontSize === b.fontSize && a.color === b.color && a.indentLevel === b.indentLevel
+}
+
+function segmentsEqual(a: RichTextSegment, b: RichTextSegment): boolean {
+  if (!formatsEqual(a.formats, b.formats)) return false
+  if (!!a.image !== !!b.image) return false
+  if (a.image && b.image && a.image.src !== b.image.src) return false
+  return true
+}
+
+export type SyncStatus = 'synced' | 'pending' | 'conflict'
+
+export interface SyncMetadata {
+  docId: string
+  syncStatus: SyncStatus
+  lastSyncedAt: number | null
+  userId: string | null
+  isDeleted: boolean
+  deletedAt: number | null
+}
+
+export function createDefaultSyncMetadata(docId: string): SyncMetadata {
+  return {
+    docId,
+    syncStatus: 'synced',
+    lastSyncedAt: null,
+    userId: null,
+    isDeleted: false,
+    deletedAt: null,
+  }
 }

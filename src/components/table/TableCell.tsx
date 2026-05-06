@@ -1,7 +1,9 @@
 import React from 'react'
-import { CellData, RichTextSegment, cellKey, segmentsToHtml, getCellText, DEFAULT_CHAR_FORMATS } from '@/types/table'
+import { CellData, RichTextSegment, cellKey, getCellText, DEFAULT_CHAR_FORMATS, createDefaultCellData } from '@/types/table'
 import { useUIStore } from '@/stores/useUIStore'
 import { useTableStore } from '@/stores/useTableStore'
+import { FormatCharCommand } from '@/commands'
+import { getFormatBrushState, consumeFormatBrush } from '@/hooks/useFormatBrush'
 
 interface TableCellProps {
   rowId: string
@@ -27,9 +29,29 @@ export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, d
   const setSidebarPosition = useUIStore(s => s.setSidebarPosition)
   const isMobile = useUIStore(s => s.isMobile)
   const sheet = useTableStore(s => s.getActiveSheet())
+  const executeCommand = useTableStore(s => s.executeCommand)
   const isSelected = selectedCell?.rowId === rowId && selectedCell?.colId === colId
 
   const handleClick = () => {
+    const brushState = getFormatBrushState()
+    if (brushState.isActive) {
+      const formats = consumeFormatBrush()
+      if (formats) {
+        const currentSheet = useTableStore.getState().getActiveSheet()
+        if (currentSheet) {
+          const cellData = currentSheet.cells[cellKey(rowId, colId)] || createDefaultCellData()
+          const oldSegments = cellData.segments.map(s => ({ ...s, formats: { ...s.formats } }))
+          const newSegments = cellData.segments.map(s => ({
+            ...s,
+            formats: { ...s.formats, ...formats },
+          }))
+          executeCommand(new FormatCharCommand(rowId, colId, oldSegments, newSegments))
+        }
+        if (!brushState.isPersistent) {
+          window.dispatchEvent(new CustomEvent('formatbrush-consumed'))
+        }
+      }
+    }
     setSelectedCell({ rowId, colId })
     if (sheet && !isMobile) {
       const totalCols = sheet.colIds.length
@@ -56,7 +78,8 @@ export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, d
 
   const renderContent = () => {
     const plainText = getCellText(data || { segments: [], paragraphFormats: {} })
-    if (!plainText) return null
+    const hasImage = segments.some(s => s.image)
+    if (!plainText && !hasImage) return null
     return <div className="cell-inner-content" style={{ width: '100%', whiteSpace: 'pre-wrap' }}><RichSpan segments={segments} /></div>
   }
 
@@ -86,7 +109,7 @@ const RichSpan: React.FC<{ segments: RichTextSegment[] }> = React.memo(({ segmen
         current = []
       }
       if (parts[i]) {
-        current.push({ text: parts[i], formats: { ...seg.formats } })
+        current.push({ text: parts[i], formats: { ...seg.formats }, image: seg.image ? { ...seg.image } : undefined })
       }
     }
   }
@@ -103,6 +126,9 @@ const RichSpan: React.FC<{ segments: RichTextSegment[] }> = React.memo(({ segmen
         return (
           <div key={pIdx} style={indentLevel > 0 ? { marginLeft: indentLevel * 24 } : undefined}>
             {para.segments.length > 0 ? para.segments.map((seg, i) => {
+              if (seg.image) {
+                return <img key={i} src={seg.image.src} className="cell-image" />
+              }
               const style: React.CSSProperties = {}
               if (seg.formats.bold) style.fontWeight = 'bold'
               if (seg.formats.italic) style.fontStyle = 'italic'

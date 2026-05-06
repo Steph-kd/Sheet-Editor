@@ -5,6 +5,8 @@ import { FormatParagraphCommand, FormatCharCommand } from '@/commands'
 import { cellKey, FONT_OPTIONS, PRESET_COLORS, PRESET_COLOR_NAMES, SIDEBAR_BG_COLORS, FONT_SIZE_OPTIONS, createDefaultCellData, htmlToSegments, segmentsToHtml, RichTextSegment, CharFormats, DEFAULT_CHAR_FORMATS, getCellText } from '@/types/table'
 import { Tooltip } from '@/components/common/Tooltip'
 import { useFormatBrush } from '@/hooks/useFormatBrush'
+import { SyncButton } from '@/components/common/SyncButton'
+import { ShirtIcon } from '@/components/layout/TitleBar'
 import {
   Bold, Italic, Underline, Strikethrough,
   AlignLeft, AlignCenter, AlignRight, AlignJustify,
@@ -12,7 +14,7 @@ import {
   IndentDecrease, IndentIncrease,
   List, ListOrdered,
   Type, Palette, Paintbrush,
-  ChevronDown
+  ChevronDown, ImageIcon
 } from 'lucide-react'
 
 interface FormatToolbarProps {
@@ -209,6 +211,17 @@ function insertListMarkers(range: Range, listType: 'bullet' | 'numbered') {
     const markerSpan = document.createElement('span')
     markerSpan.setAttribute('data-list-marker', 'true')
     markerSpan.textContent = prefix
+    const refElement = ip.refChild as Text
+    const parentEl = refElement.parentElement
+    if (parentEl) {
+      const computedStyle = window.getComputedStyle(parentEl)
+      const fontFamily = computedStyle.fontFamily
+      const fontSize = computedStyle.fontSize
+      const color = computedStyle.color
+      if (fontFamily) markerSpan.style.fontFamily = fontFamily
+      if (fontSize) markerSpan.style.fontSize = fontSize
+      if (color) markerSpan.style.color = color
+    }
     ip.parent.insertBefore(markerSpan, ip.refChild)
   }
 }
@@ -471,6 +484,13 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
 
     if (!ensureSelection()) {
       setCharFormats(prev => ({ ...prev, ...patch }))
+      const data = sheet.cells[cellKey(selectedCell.rowId, selectedCell.colId)] || createDefaultCellData()
+      const oldSegments = data.segments.map(s => ({ ...s, formats: { ...s.formats } }))
+      const newSegments = data.segments.map(s => ({
+        ...s,
+        formats: { ...s.formats, ...patch },
+      }))
+      executeCommand(new FormatCharCommand(selectedCell.rowId, selectedCell.colId, oldSegments, newSegments))
       return
     }
 
@@ -624,6 +644,14 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
       if (editor) editor.style.cursor = ''
     }
   }, [formatBrush.isActive, editorRef])
+
+  useEffect(() => {
+    const handleConsumed = () => {
+      formatBrush.reset()
+    }
+    window.addEventListener('formatbrush-consumed', handleConsumed)
+    return () => window.removeEventListener('formatbrush-consumed', handleConsumed)
+  }, [formatBrush])
 
   const applyParagraphFormat = useCallback((patch: Record<string, any>) => {
     if (!selectedCell || !sheet) return
@@ -801,6 +829,64 @@ export const FormatToolbar: React.FC<FormatToolbarProps> = ({ editorRef, restore
             <Paintbrush size={16} />
           </button>
         </Tooltip>
+        <Tooltip text="插入图片" position="bottom">
+          <button
+            onMouseDown={preventBlur}
+            onClick={() => {
+              const input = document.createElement('input')
+              input.type = 'file'
+              input.accept = 'image/*'
+              input.multiple = true
+              input.onchange = async () => {
+                if (!input.files || input.files.length === 0) return
+                const editor = editorRef.current
+                if (!editor) return
+                const MAX_SIZE = 20 * 1024 * 1024
+                for (let i = 0; i < input.files.length; i++) {
+                  const file = input.files[i]
+                  if (!file.type.startsWith('image/')) {
+                    alert(`「${file.name}」不是图片文件`)
+                    continue
+                  }
+                  if (file.size > MAX_SIZE) {
+                    alert(`图片「${file.name}」超过 20MB 限制，请压缩后重试`)
+                    continue
+                  }
+                  const base64 = await new Promise<string>((resolve, reject) => {
+                    const reader = new FileReader()
+                    reader.onload = () => resolve(reader.result as string)
+                    reader.onerror = reject
+                    reader.readAsDataURL(file)
+                  })
+                  editor.focus()
+                  const sel = window.getSelection()
+                  if (sel && sel.rangeCount > 0) {
+                    const range = sel.getRangeAt(0)
+                    range.deleteContents()
+                    const img = document.createElement('img')
+                    img.src = base64
+                    img.setAttribute('data-cell-image', 'true')
+                    img.style.maxWidth = '100%'
+                    img.style.height = 'auto'
+                    range.insertNode(img)
+                    range.setStartAfter(img)
+                    range.collapse(true)
+                    sel.removeAllRanges()
+                    sel.addRange(range)
+                  }
+                }
+                syncToStore()
+              }
+              input.click()
+            }}
+            className="p-2 rounded-btn-sm text-aux hover:bg-gray-100 hover:text-body transition-colors btn-press"
+          >
+            <ImageIcon size={16} />
+          </button>
+        </Tooltip>
+        <div className="ml-4">
+          <SyncButton />
+        </div>
       </div>
       <div className="flex items-center gap-1 flex-wrap">
         <FormatBtn id="format-bold" active={charFormats.bold || false} onClick={() => applyCharFormat({ bold: !charFormats.bold })} icon={<Bold size={16} />} label="加粗" />
@@ -982,7 +1068,7 @@ export const SidebarBgPicker: React.FC<{ currentBg: string; onChange: (c: string
     <div className="relative" ref={ref}>
       <Tooltip text="侧边栏背景色">
         <button onClick={() => setOpen(!open)} className="p-1.5 rounded-btn-sm text-aux hover:bg-gray-100 hover:text-body transition-colors" style={{ borderBottom: `2px solid ${currentBg}` }}>
-          <Paintbrush size={14} />
+          <ShirtIcon size={14} />
         </button>
       </Tooltip>
       {open && (

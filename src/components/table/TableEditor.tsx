@@ -1,4 +1,4 @@
-import React, { useRef, useCallback, useLayoutEffect } from 'react'
+import React, { useRef, useCallback, useLayoutEffect, useState, useEffect } from 'react'
 import { useTableStore } from '@/stores/useTableStore'
 import { useUIStore } from '@/stores/useUIStore'
 import { cellKey, getColLabel, CellData } from '@/types/table'
@@ -8,6 +8,25 @@ import { AddRowButton } from './AddRowButton'
 import { AddColButton } from './AddColButton'
 import { DeleteRowBtn, DeleteColBtn } from './DeleteBtn'
 import { useResize } from '@/hooks/useResize'
+
+const MAX_COL_WIDTH = 600
+const SNAP_THRESHOLD = 15
+const USER_RESIZED_KEY = 'etable-user-resized-cols'
+
+function loadUserResizedCols(): Record<string, boolean> {
+  try {
+    const data = localStorage.getItem(USER_RESIZED_KEY)
+    return data ? JSON.parse(data) : {}
+  } catch {
+    return {}
+  }
+}
+
+function saveUserResizedCols(cols: Record<string, boolean>) {
+  try {
+    localStorage.setItem(USER_RESIZED_KEY, JSON.stringify(cols))
+  } catch {}
+}
 
 const CellWrapper: React.FC<{
   rowId: string
@@ -54,6 +73,51 @@ export const TableEditor: React.FC = () => {
   const executeCommand = useTableStore(s => s.executeCommand)
   const { onMouseDown } = useResize()
   const clickTimers = useRef<Record<string, { count: number; timer: ReturnType<typeof setTimeout> }>>({})
+
+  const [userResizedCols, setUserResizedCols] = useState<Record<string, boolean>>(loadUserResizedCols)
+
+  const markUserResized = useCallback((colId: string) => {
+    setUserResizedCols(prev => {
+      if (prev[colId]) return prev
+      const next = { ...prev, [colId]: true }
+      saveUserResizedCols(next)
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    const handleStorage = () => {
+      setUserResizedCols(loadUserResizedCols())
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
+
+  useEffect(() => {
+    if (!sheet) return
+    const snapCols = sheet.colIds.filter(colId => {
+      const w = sheet.columnWidths[colId]
+      return w && Math.abs(w - MAX_COL_WIDTH) <= SNAP_THRESHOLD && w !== MAX_COL_WIDTH
+    })
+    if (snapCols.length > 0) {
+      const update = useTableStore.getState().updateColumnWidth
+      for (const colId of snapCols) {
+        update(colId, MAX_COL_WIDTH)
+      }
+    }
+  }, [sheet])
+
+  const handleColResize = useCallback((colId: string, e: React.MouseEvent | React.TouchEvent) => {
+    e.stopPropagation()
+    markUserResized(colId)
+    onMouseDown('column', colId, e)
+  }, [onMouseDown, markUserResized])
+
+  const getEffectiveColWidth = useCallback((colId: string): number => {
+    const rawWidth = sheet?.columnWidths[colId] || 120
+    if (userResizedCols[colId]) return rawWidth
+    return Math.min(rawWidth, MAX_COL_WIDTH)
+  }, [sheet, userResizedCols])
 
   const handlePasteRow = useCallback((targetRowId: string) => {
     if (!copiedData || copiedData.type !== 'row' || !sheet) return
@@ -133,12 +197,13 @@ export const TableEditor: React.FC = () => {
             {sheet.colIds.map((colId, i) => {
               const isColSelected = selectedColId === colId
               const showPasteHint = copiedData?.type === 'col' && copiedData.colId !== colId
+              const effectiveWidth = getEffectiveColWidth(colId)
               return (
                 <th
                   key={colId}
                   data-col-header="true"
                   className={`sticky top-0 z-20 border border-divider text-xs text-weak font-normal select-none group relative ${isColSelected ? 'bg-blue-100' : 'bg-gray-50'}`}
-                  style={{ width: sheet.columnWidths[colId], minWidth: sheet.columnWidths[colId], height: 32 }}
+                  style={{ width: effectiveWidth, minWidth: effectiveWidth, height: 32 }}
                   onClick={() => handleTripleClick('col', colId)}
                   title={showPasteHint ? '点击三次粘贴整列' : undefined}
                 >
@@ -148,7 +213,7 @@ export const TableEditor: React.FC = () => {
                       <DeleteColBtn colId={colId} />
                     </div>
                   </div>
-                  <div className="resize-handle-col" onMouseDown={e => { e.stopPropagation(); onMouseDown('column', colId, e) }} onTouchStart={e => { e.stopPropagation(); onMouseDown('column', colId, e) }} />
+                  <div className="resize-handle-col" onMouseDown={e => handleColResize(colId, e)} onTouchStart={e => handleColResize(colId, e)} />
                 </th>
               )
             })}
@@ -179,17 +244,17 @@ export const TableEditor: React.FC = () => {
                 </td>
                 {sheet.colIds.map((colId, ci) => {
                   const data = sheet.cells[cellKey(rowId, colId)]
-                  const width = sheet.columnWidths[colId] || 120
+                  const effectiveWidth = getEffectiveColWidth(colId)
                   const isHighlighted = isRowSelected || selectedColId === colId
                   return (
                     <td
                       key={colId}
                       data-cell="true"
-                      className={`border border-divider p-0 ${isHighlighted ? 'bg-blue-50/30' : ''}`}
-                      style={{ width, minWidth: width, verticalAlign: 'top' }}
+                      className={`border border-divider p-0 cell-break-word ${isHighlighted ? 'bg-blue-50/30' : ''}`}
+                      style={{ width: effectiveWidth, minWidth: effectiveWidth, verticalAlign: 'top' }}
                     >
                       <CellWrapper rowId={rowId} height={height} data={data}>
-                        <TableCell rowId={rowId} colId={colId} data={data} width={width} rowIndex={ri} colIndex={ci} />
+                        <TableCell rowId={rowId} colId={colId} data={data} width={effectiveWidth} rowIndex={ri} colIndex={ci} />
                       </CellWrapper>
                     </td>
                   )

@@ -7,6 +7,14 @@ const formatBrushState = {
   isPersistent: false,
 }
 
+function syncBodyClass() {
+  if (formatBrushState.isActive) {
+    document.body.classList.add('format-brush-active')
+  } else {
+    document.body.classList.remove('format-brush-active')
+  }
+}
+
 export function getFormatBrushState() {
   return formatBrushState
 }
@@ -17,8 +25,50 @@ export function consumeFormatBrush(): CharFormats | null {
   if (!formatBrushState.isPersistent) {
     formatBrushState.isActive = false
     formatBrushState.copiedFormats = null
+    syncBodyClass()
   }
   return result
+}
+
+export function tryApplyLabelFormat(
+  element: HTMLElement,
+  onApplyRowLabel: (rowId: string, formats: CharFormats) => void,
+  onApplyColLabel: (colId: string, formats: CharFormats) => void,
+): boolean {
+  if (!formatBrushState.isActive || !formatBrushState.copiedFormats) return false
+  const wasPersistent = formatBrushState.isPersistent
+
+  const rowHeader = element.closest('[data-row-header]') as HTMLElement
+  if (rowHeader) {
+    const rowId = rowHeader.getAttribute('data-row-id')
+    if (rowId) {
+      onApplyRowLabel(rowId, { ...formatBrushState.copiedFormats })
+      if (!wasPersistent) {
+        formatBrushState.isActive = false
+        formatBrushState.copiedFormats = null
+        syncBodyClass()
+        window.dispatchEvent(new CustomEvent('formatbrush-consumed'))
+      }
+      return true
+    }
+  }
+
+  const colHeader = element.closest('[data-col-header]') as HTMLElement
+  if (colHeader) {
+    const colId = colHeader.getAttribute('data-col-id')
+    if (colId) {
+      onApplyColLabel(colId, { ...formatBrushState.copiedFormats })
+      if (!wasPersistent) {
+        formatBrushState.isActive = false
+        formatBrushState.copiedFormats = null
+        syncBodyClass()
+        window.dispatchEvent(new CustomEvent('formatbrush-consumed'))
+      }
+      return true
+    }
+  }
+
+  return false
 }
 
 export function useFormatBrush() {
@@ -33,6 +83,7 @@ export function useFormatBrush() {
     formatBrushState.isActive = true
     formatBrushState.copiedFormats = { ...formats }
     formatBrushState.isPersistent = false
+    syncBodyClass()
   }, [])
 
   const applyFormat = useCallback((): CharFormats | null => {
@@ -43,6 +94,7 @@ export function useFormatBrush() {
       setCopiedFormats(null)
       formatBrushState.isActive = false
       formatBrushState.copiedFormats = null
+      syncBodyClass()
     }
     return result
   }, [copiedFormats, isPersistent])
@@ -54,6 +106,7 @@ export function useFormatBrush() {
     formatBrushState.isActive = false
     formatBrushState.isPersistent = false
     formatBrushState.copiedFormats = null
+    syncBodyClass()
   }, [])
 
   const togglePersistent = useCallback(() => {

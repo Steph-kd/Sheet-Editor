@@ -464,6 +464,7 @@ function mergeSheet(localSheet: Sheet, remoteSheet: Sheet): Sheet {
     colIds: allColIds,
     columnWidths,
     rowHeights,
+    columnLabels: { ...remoteSheet.columnLabels, ...localSheet.columnLabels },
     cells,
     createdAt: Math.min(localSheet.createdAt, remoteSheet.createdAt),
     updatedAt: Math.max(localSheet.updatedAt, remoteSheet.updatedAt),

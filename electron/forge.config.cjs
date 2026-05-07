@@ -30,7 +30,7 @@ class NsisMaker extends MakerBase {
         executableName: 'etable',
         publish: {
           provider: 'generic',
-          url: 'https://github.com/your-username/etable/releases/latest',
+          url: 'https://github.com/Steph-kd/Sheet-Editor/releases/download/latest',
         },
         win: {
           icon: iconPath,

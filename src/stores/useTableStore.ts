@@ -23,9 +23,15 @@ interface TableState {
   switchSheet: (sheetId: string) => void
 
   addRow: () => void
+  addRowAtIndex: (index: number) => void
   addColumn: () => void
+  addColumnAtIndex: (index: number) => void
   deleteRow: (rowId: string) => void
   deleteColumn: (colId: string) => void
+  updateColumnLabel: (colId: string, label: string) => void
+  resetColumnLabel: (colId: string) => void
+  updateRowLabelFormat: (rowId: string, formats: CharFormats) => void
+  updateColLabelFormat: (colId: string, formats: CharFormats) => void
 
   updateCellSegments: (rowId: string, colId: string, segments: RichTextSegment[]) => void
   updateCellParagraphFormats: (rowId: string, colId: string, formats: Partial<ParagraphFormats>) => void
@@ -137,6 +143,28 @@ export const useTableStore = create<TableState>((set, get) => ({
     set({ document: { ...document, sheets, updatedAt: Date.now() } })
   },
 
+  addRowAtIndex: (index: number) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const newRowId = generateId()
+    const newCells: Record<string, CellData> = {}
+    sheet.colIds.forEach(colId => {
+      newCells[cellKey(newRowId, colId)] = createDefaultCellData()
+    })
+    const newRowIds = [...sheet.rowIds]
+    newRowIds.splice(index, 0, newRowId)
+    const updated = {
+      ...sheet,
+      rowIds: newRowIds,
+      rowHeights: { ...sheet.rowHeights, [newRowId]: DEFAULT_ROW_HEIGHT },
+      cells: { ...sheet.cells, ...newCells },
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
   addColumn: () => {
     const sheet = get().getActiveSheet()
     const { document } = get()
@@ -150,6 +178,30 @@ export const useTableStore = create<TableState>((set, get) => ({
       ...sheet,
       colIds: [...sheet.colIds, newColId],
       columnWidths: { ...sheet.columnWidths, [newColId]: DEFAULT_COL_WIDTH },
+      columnLabels: { ...sheet.columnLabels },
+      cells: { ...sheet.cells, ...newCells },
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  addColumnAtIndex: (index: number) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const newColId = generateId()
+    const newCells: Record<string, CellData> = {}
+    sheet.rowIds.forEach(rowId => {
+      newCells[cellKey(rowId, newColId)] = createDefaultCellData()
+    })
+    const newColIds = [...sheet.colIds]
+    newColIds.splice(index, 0, newColId)
+    const updated = {
+      ...sheet,
+      colIds: newColIds,
+      columnWidths: { ...sheet.columnWidths, [newColId]: DEFAULT_COL_WIDTH },
+      columnLabels: { ...sheet.columnLabels },
       cells: { ...sheet.cells, ...newCells },
       updatedAt: Date.now(),
     }
@@ -182,11 +234,68 @@ export const useTableStore = create<TableState>((set, get) => ({
     const remainingCells = { ...sheet.cells }
     sheet.rowIds.forEach(rowId => { delete remainingCells[cellKey(rowId, colId)] })
     const { [colId]: _, ...restWidths } = sheet.columnWidths
+    const { [colId]: __, ...restLabels } = sheet.columnLabels
     const updated = {
       ...sheet,
       colIds: sheet.colIds.filter(id => id !== colId),
       columnWidths: restWidths,
+      columnLabels: restLabels,
       cells: remainingCells,
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  updateColumnLabel: (colId, label) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const updated = {
+      ...sheet,
+      columnLabels: { ...sheet.columnLabels, [colId]: label },
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  resetColumnLabel: (colId) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const { [colId]: _, ...restLabels } = sheet.columnLabels
+    const { [colId]: __, ...restColFormats } = sheet.colLabelFormats || {}
+    const updated = {
+      ...sheet,
+      columnLabels: restLabels,
+      colLabelFormats: restColFormats,
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  updateRowLabelFormat: (rowId, formats) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const updated = {
+      ...sheet,
+      rowLabelFormats: { ...sheet.rowLabelFormats, [rowId]: formats },
+      updatedAt: Date.now(),
+    }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  updateColLabelFormat: (colId, formats) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const updated = {
+      ...sheet,
+      colLabelFormats: { ...sheet.colLabelFormats, [colId]: formats },
       updatedAt: Date.now(),
     }
     const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React from 'react'
 import { Routes, Route } from 'react-router-dom'
 import { Header } from '@/components/layout/Header'
 import { Sidebar } from '@/components/layout/Sidebar'
@@ -8,7 +8,6 @@ import { TableEditor } from '@/components/table/TableEditor'
 import { ConfirmDialog } from '@/components/common/ConfirmDialog'
 import { Toast } from '@/components/common/Toast'
 import { TitleBar, TopbarHoverPicker } from '@/components/layout/TitleBar'
-import { SearchBar } from '@/components/search/SearchBar'
 import { useUIStore } from '@/stores/useUIStore'
 import { useTableStore } from '@/stores/useTableStore'
 import { useAppearanceStore } from '@/stores/useAppearanceStore'
@@ -34,7 +33,6 @@ const EditorPage: React.FC = () => {
   const sidebarPosition = useUIStore(s => s.sidebarPosition)
   const isMobile = useUIStore(s => s.isMobile)
   const topbarBg = useAppearanceStore(s => s.topbarBg)
-  const [searchVisible, setSearchVisible] = useState(false)
 
   useDocId()
   useAutoSave()
@@ -42,17 +40,6 @@ const EditorPage: React.FC = () => {
   useResponsive()
   useNetworkStatus()
   usePrivateModeDetection()
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
-        e.preventDefault()
-        setSearchVisible(prev => !prev)
-      }
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [])
 
   if (!document) {
     return (
@@ -89,7 +76,6 @@ const EditorPage: React.FC = () => {
         />
       )}
       <Toast />
-      <SearchBar visible={searchVisible} onClose={() => setSearchVisible(false)} />
     </div>
   )
 }

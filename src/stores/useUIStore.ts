@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { CellData } from '@/types/table'
+import { CellData, CharFormats } from '@/types/table'
 
 interface SelectedCell {
   rowId: string
@@ -45,6 +45,12 @@ interface UIState {
   selectedRowId: string | null
   selectedColId: string | null
   copiedData: CopiedData
+  formatBrushActive: boolean
+  formatBrushFormats: CharFormats | null
+  formatBrushPersistent: boolean
+  setFormatBrushActive: (v: boolean) => void
+  setFormatBrushFormats: (f: CharFormats | null) => void
+  setFormatBrushPersistent: (v: boolean) => void
   setSelectedCell: (cell: SelectedCell | null) => void
   setSidebarVisible: (v: boolean) => void
   setSidebarPosition: (p: 'left' | 'right') => void
@@ -73,6 +79,9 @@ export const useUIStore = create<UIState>((set) => ({
   selectedRowId: null,
   selectedColId: null,
   copiedData: null,
+  formatBrushActive: false,
+  formatBrushFormats: null,
+  formatBrushPersistent: false,
   setSelectedCell: (cell) => set({ selectedCell: cell, selectedRowId: null, selectedColId: null }),
   setSidebarVisible: (v) => set({ sidebarVisible: v }),
   setSidebarPosition: (p) => set({ sidebarPosition: p }),
@@ -88,4 +97,7 @@ export const useUIStore = create<UIState>((set) => ({
   setSelectedRowId: (id) => set({ selectedRowId: id, selectedColId: null }),
   setSelectedColId: (id) => set({ selectedColId: id, selectedRowId: null }),
   setCopiedData: (data) => set({ copiedData: data }),
+  setFormatBrushActive: (v) => set({ formatBrushActive: v }),
+  setFormatBrushFormats: (f) => set({ formatBrushFormats: f }),
+  setFormatBrushPersistent: (v) => set({ formatBrushPersistent: v }),
 }))

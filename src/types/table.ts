@@ -42,10 +42,9 @@ export interface Sheet {
   colIds: string[]
   columnWidths: Record<string, number>
   rowHeights: Record<string, number>
-  columnLabels: Record<string, string>
-  rowLabelFormats?: Record<string, CharFormats>
-  colLabelFormats?: Record<string, CharFormats>
   cells: Record<string, CellData>
+  colLabels?: Record<string, string>
+  headerStyles?: Record<string, CharFormats>
   createdAt: number
   updatedAt: number
 }
@@ -218,7 +217,6 @@ export function createDefaultSheet(name: string): Sheet {
     colIds,
     columnWidths,
     rowHeights,
-    columnLabels: {},
     cells,
     createdAt: Date.now(),
     updatedAt: Date.now(),

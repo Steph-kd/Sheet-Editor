@@ -68,7 +68,7 @@ export function exportToExcel(sheet: Sheet): void {
   const wb = XLSX.utils.book_new()
   const wsData: string[][] = []
 
-  const headerRow: string[] = sheet.colIds.map((colId, i) => sheet.columnLabels[colId] || getColLabel(i))
+  const headerRow = sheet.colIds.map((colId, i) => (sheet.colLabels ?? {})[colId] || getColLabel(i))
   wsData.push(headerRow)
 
   sheet.rowIds.forEach(rowId => {
@@ -129,18 +129,24 @@ export async function exportToWord(sheet: Sheet): Promise<void> {
   }
 
   try {
-    const headerCells: TableCell[] = sheet.colIds.map((colId, i) => {
-      const label = sheet.columnLabels[colId] || getColLabel(i)
-      return new TableCell({
-        children: [new Paragraph({
-          children: [new TextRun({ text: label, bold: true, size: 20, font: 'Microsoft YaHei', color: '334155' })],
-          alignment: AlignmentType.CENTER,
-        })],
-        width: { size: sheet.columnWidths[colId] || 120, type: WidthType.DXA },
-      })
-    })
+    const headerCells: TableCell[] = sheet.colIds.map((colId, i) =>
+       new TableCell({
+         children: [new Paragraph({
+           children: [new TextRun({
+             text: (sheet.colLabels ?? {})[colId] || getColLabel(i),
+             bold: true,
+             size: 24,
+             font: '宋体',
+             color: '334155',
+           })],
+           alignment: AlignmentType.CENTER,
+         })],
+         width: { size: sheet.columnWidths[colId] || 120, type: WidthType.DXA },
+       })
+     )
+    const headerRow = new TableRow({ children: headerCells })
 
-    const rows: TableRow[] = [new TableRow({ children: headerCells }), ...sheet.rowIds.map(rowId => {
+    const rows: TableRow[] = sheet.rowIds.map(rowId => {
       const cells: TableCell[] = sheet.colIds.map(colId => {
         const cellData = sheet.cells[cellKey(rowId, colId)]
         const segments = cellData?.segments || []
@@ -229,13 +235,13 @@ export async function exportToWord(sheet: Sheet): Promise<void> {
         })
       })
       return new TableRow({ children: cells })
-    })]
+    })
 
     const doc = new Document({
       creator: '在线表格编辑器',
       description: sheet.name,
       sections: [{
-        children: [new Table({ rows })],
+        children: [new Table({ rows: [headerRow, ...rows] })],
       }],
     })
 

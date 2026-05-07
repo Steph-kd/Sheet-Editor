@@ -12,6 +12,7 @@ interface TableCellProps {
   width: number
   rowIndex: number
   colIndex: number
+  searchHighlight?: { offset: number; length: number } | undefined
 }
 
 const areEqual = (prev: TableCellProps, next: TableCellProps) => {
@@ -20,10 +21,12 @@ const areEqual = (prev: TableCellProps, next: TableCellProps) => {
     prev.data === next.data &&
     prev.width === next.width &&
     prev.rowIndex === next.rowIndex &&
-    prev.colIndex === next.colIndex
+    prev.colIndex === next.colIndex &&
+    prev.searchHighlight?.offset === next.searchHighlight?.offset &&
+    prev.searchHighlight?.length === next.searchHighlight?.length
 }
 
-export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, data, width, rowIndex, colIndex }) => {
+export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, data, width, rowIndex, colIndex, searchHighlight }) => {
   const selectedCell = useUIStore(s => s.selectedCell)
   const setSelectedCell = useUIStore(s => s.setSelectedCell)
   const setSidebarPosition = useUIStore(s => s.setSidebarPosition)
@@ -80,7 +83,7 @@ export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, d
     const plainText = getCellText(data || { segments: [], paragraphFormats: {} })
     const hasImage = segments.some(s => s.image)
     if (!plainText && !hasImage) return null
-    return <div className="cell-inner-content" style={{ width: '100%', whiteSpace: 'pre-wrap' }}><RichSpan segments={segments} /></div>
+    return <div className="cell-inner-content" style={{ width: '100%', whiteSpace: 'pre-wrap' }}><RichSpan segments={segments} searchHighlight={searchHighlight} /></div>
   }
 
   return (
@@ -97,7 +100,7 @@ export const TableCell: React.FC<TableCellProps> = React.memo(({ rowId, colId, d
 
 TableCell.displayName = 'TableCell'
 
-const RichSpan: React.FC<{ segments: RichTextSegment[] }> = React.memo(({ segments }) => {
+const RichSpan: React.FC<{ segments: RichTextSegment[]; searchHighlight?: { offset: number; length: number } | undefined }> = React.memo(({ segments, searchHighlight }) => {
   const paragraphs: { segments: RichTextSegment[] }[] = []
   let current: RichTextSegment[] = []
 
@@ -138,6 +141,21 @@ const RichSpan: React.FC<{ segments: RichTextSegment[] }> = React.memo(({ segmen
               if (seg.formats.fontFamily) style.fontFamily = seg.formats.fontFamily
               if (seg.formats.fontSize) style.fontSize = `${seg.formats.fontSize}px`
               if (seg.formats.color) style.color = seg.formats.color
+              if (searchHighlight) {
+                const plainText = getCellText({ segments, paragraphFormats: {} })
+                let charOffset = 0
+                const elements: React.ReactNode[] = []
+                const beforeSeg = segments.slice(0, segments.indexOf(seg)).reduce((acc, s) => acc + s.text.replace(/\n/g, '').length, 0)
+                for (let ci = 0; ci < seg.text.length; ci++) {
+                  const globalOffset = beforeSeg + ci
+                  if (globalOffset >= searchHighlight.offset && globalOffset < searchHighlight.offset + searchHighlight.length) {
+                    elements.push(<mark key={`h${ci}`} className="search-highlight">{seg.text[ci]}</mark>)
+                  } else {
+                    elements.push(<span key={`t${ci}`}>{seg.text[ci]}</span>)
+                  }
+                }
+                return <span key={i} style={style}>{elements}</span>
+              }
               return <span key={i} style={style}>{seg.text}</span>
             }) : <br />}
           </div>

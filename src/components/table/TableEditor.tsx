@@ -1,14 +1,15 @@
 import React, { useRef, useCallback, useLayoutEffect, useState, useEffect } from 'react'
 import { useTableStore } from '@/stores/useTableStore'
 import { useUIStore } from '@/stores/useUIStore'
-import { cellKey, getColLabel, CellData, CharFormats } from '@/types/table'
+import { cellKey, getColLabel, CellData, CharFormats, DEFAULT_CHAR_FORMATS, getCellText } from '@/types/table'
 import { PasteRowCommand, PasteColCommand } from '@/commands'
 import { TableCell } from './TableCell'
 import { AddRowButton } from './AddRowButton'
 import { AddColButton } from './AddColButton'
 import { DeleteRowBtn, DeleteColBtn } from './DeleteBtn'
 import { useResize } from '@/hooks/useResize'
-import { tryApplyLabelFormat } from '@/hooks/useFormatBrush'
+import { useFormatBrush } from '@/hooks/useFormatBrush'
+import { Search, X, ChevronLeft, ChevronRight } from 'lucide-react'
 
 const MAX_COL_WIDTH = 600
 const SNAP_THRESHOLD = 15
@@ -29,30 +30,6 @@ function saveUserResizedCols(cols: Record<string, boolean>) {
   } catch {}
 }
 
-interface ContextMenuState {
-  visible: boolean
-  x: number
-  y: number
-  type: 'row' | 'col'
-  id: string
-  index: number
-}
-
-const defaultContextMenu: ContextMenuState = { visible: false, x: 0, y: 0, type: 'row', id: '', index: 0 }
-
-function charFormatsToStyle(formats: CharFormats): React.CSSProperties {
-  const style: React.CSSProperties = {}
-  if (formats.fontFamily) style.fontFamily = formats.fontFamily
-  if (formats.fontSize) style.fontSize = formats.fontSize
-  if (formats.color) style.color = formats.color
-  if (formats.bold) style.fontWeight = 'bold'
-  if (formats.italic) style.fontStyle = 'italic'
-  if (formats.underline && formats.strikethrough) style.textDecoration = 'underline line-through'
-  else if (formats.underline) style.textDecoration = 'underline'
-  else if (formats.strikethrough) style.textDecoration = 'line-through'
-  return style
-}
-
 const CellWrapper: React.FC<{
   rowId: string
   height: number
@@ -67,7 +44,6 @@ const CellWrapper: React.FC<{
     const dataStr = JSON.stringify(data || null)
     const dataChanged = dataStrRef.current !== dataStr
     dataStrRef.current = dataStr
-
     if (dataChanged && ref.current) {
       const sh = ref.current.scrollHeight
       if (sh > 0) {
@@ -86,6 +62,22 @@ const CellWrapper: React.FC<{
   )
 }
 
+interface ContextMenuState {
+  visible: boolean
+  x: number
+  y: number
+  type: 'row' | 'col'
+  id: string
+  index: number
+}
+
+interface SearchMatch {
+  rowId: string
+  colId: string
+  textOffset: number
+  textLength: number
+}
+
 export const TableEditor: React.FC = () => {
   const sheet = useTableStore(s => s.getActiveSheet())
   const setSelectedCell = useUIStore(s => s.setSelectedCell)
@@ -96,20 +88,24 @@ export const TableEditor: React.FC = () => {
   const copiedData = useUIStore(s => s.copiedData)
   const showToast = useUIStore(s => s.showToast)
   const executeCommand = useTableStore(s => s.executeCommand)
-  const addRowAtIndex = useTableStore(s => s.addRowAtIndex)
-  const addColumnAtIndex = useTableStore(s => s.addColumnAtIndex)
-  const updateColumnLabel = useTableStore(s => s.updateColumnLabel)
-  const resetColumnLabel = useTableStore(s => s.resetColumnLabel)
-  const updateRowLabelFormat = useTableStore(s => s.updateRowLabelFormat)
-  const updateColLabelFormat = useTableStore(s => s.updateColLabelFormat)
+  const insertRowAt = useTableStore(s => s.insertRowAt)
+  const insertColAt = useTableStore(s => s.insertColAt)
+  const updateColLabel = useTableStore(s => s.updateColLabel)
+  const updateHeaderStyle = useTableStore(s => s.updateHeaderStyle)
   const { onMouseDown } = useResize()
   const clickTimers = useRef<Record<string, { count: number; timer: ReturnType<typeof setTimeout> }>>({})
 
   const [userResizedCols, setUserResizedCols] = useState<Record<string, boolean>>(loadUserResizedCols)
-  const [contextMenu, setContextMenu] = useState<ContextMenuState>(defaultContextMenu)
+  const [ctxMenu, setCtxMenu] = useState<ContextMenuState>({ visible: false, x: 0, y: 0, type: 'row', id: '', index: 0 })
   const [editingColId, setEditingColId] = useState<string | null>(null)
   const [editingLabel, setEditingLabel] = useState('')
-  const editInputRef = useRef<HTMLInputElement>(null)
+  const [searchVisible, setSearchVisible] = useState(false)
+  const [searchText, setSearchText] = useState('')
+  const [searchMatches, setSearchMatches] = useState<SearchMatch[]>([])
+  const [searchIndex, setSearchIndex] = useState(0)
+  const searchInputRef = useRef<HTMLInputElement>(null)
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const tableRef = useRef<HTMLDivElement>(null)
 
   const markUserResized = useCallback((colId: string) => {
     setUserResizedCols(prev => {
@@ -121,9 +117,7 @@ export const TableEditor: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    const handleStorage = () => {
-      setUserResizedCols(loadUserResizedCols())
-    }
+    const handleStorage = () => setUserResizedCols(loadUserResizedCols())
     window.addEventListener('storage', handleStorage)
     return () => window.removeEventListener('storage', handleStorage)
   }, [])
@@ -136,39 +130,9 @@ export const TableEditor: React.FC = () => {
     })
     if (snapCols.length > 0) {
       const update = useTableStore.getState().updateColumnWidth
-      for (const colId of snapCols) {
-        update(colId, MAX_COL_WIDTH)
-      }
+      for (const colId of snapCols) update(colId, MAX_COL_WIDTH)
     }
   }, [sheet])
-
-  useEffect(() => {
-    const close = () => setContextMenu(defaultContextMenu)
-    window.addEventListener('click', close)
-    window.addEventListener('scroll', close, true)
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        close()
-        if (editingColId) {
-          setEditingColId(null)
-          setEditingLabel('')
-        }
-      }
-    }
-    window.addEventListener('keydown', handleKey)
-    return () => {
-      window.removeEventListener('click', close)
-      window.removeEventListener('scroll', close, true)
-      window.removeEventListener('keydown', handleKey)
-    }
-  }, [editingColId])
-
-  useEffect(() => {
-    if (editingColId && editInputRef.current) {
-      editInputRef.current.focus()
-      editInputRef.current.select()
-    }
-  }, [editingColId])
 
   const handleColResize = useCallback((colId: string, e: React.MouseEvent | React.TouchEvent) => {
     e.stopPropagation()
@@ -182,51 +146,10 @@ export const TableEditor: React.FC = () => {
     return Math.min(rawWidth, MAX_COL_WIDTH)
   }, [sheet, userResizedCols])
 
-  const getColDisplayName = useCallback((colId: string, index: number): string => {
-    if (sheet?.columnLabels[colId]) return sheet.columnLabels[colId]
-    return getColLabel(index)
+  const getColDisplayLabel = useCallback((colId: string, index: number): string => {
+    const labels = sheet?.colLabels ?? {}
+    return labels[colId] || getColLabel(index)
   }, [sheet])
-
-  const handleContextMenu = useCallback((e: React.MouseEvent, type: 'row' | 'col', id: string, index: number) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const viewportX = Math.min(e.clientX, window.innerWidth - 180)
-    const viewportY = Math.min(e.clientY, window.innerHeight - 200)
-    setContextMenu({ visible: true, x: viewportX, y: viewportY, type, id, index })
-  }, [])
-
-  const handleStartEditLabel = useCallback((colId: string) => {
-    const currentLabel = sheet?.columnLabels[colId] || ''
-    setEditingColId(colId)
-    setEditingLabel(currentLabel)
-    setContextMenu(defaultContextMenu)
-  }, [sheet])
-
-  const handleFinishEditLabel = useCallback(() => {
-    if (!editingColId) return
-    const trimmed = editingLabel.trim()
-    if (!trimmed) {
-      showToast('列名不能为空')
-      editInputRef.current?.focus()
-      return
-    }
-    if (sheet) {
-      const duplicate = sheet.colIds.some(cid => cid !== editingColId && sheet.columnLabels[cid] === trimmed)
-      if (duplicate) {
-        showToast('列名已存在，请使用其他名称')
-        editInputRef.current?.focus()
-        return
-      }
-    }
-    updateColumnLabel(editingColId, trimmed)
-    setEditingColId(null)
-    setEditingLabel('')
-  }, [editingColId, editingLabel, sheet, updateColumnLabel, showToast])
-
-  const handleCancelEditLabel = useCallback(() => {
-    setEditingColId(null)
-    setEditingLabel('')
-  }, [])
 
   const handlePasteRow = useCallback((targetRowId: string) => {
     if (!copiedData || copiedData.type !== 'row' || !sheet) return
@@ -272,34 +195,145 @@ export const TableEditor: React.FC = () => {
         clearTimeout(clickTimers.current[key].timer)
         delete clickTimers.current[key]
         if (type === 'row') {
-          if (copiedData?.type === 'row' && copiedData.rowId !== id) {
-            handlePasteRow(id)
-          } else {
-            setSelectedRowId(id)
-            showToast('已选中整行，可复制')
-          }
+          if (copiedData?.type === 'row' && copiedData.rowId !== id) handlePasteRow(id)
+          else { setSelectedRowId(id); showToast('已选中整行，可复制') }
         } else {
-          if (copiedData?.type === 'col' && copiedData.colId !== id) {
-            handlePasteCol(id)
-          } else {
-            setSelectedColId(id)
-            showToast('已选中整列，可复制')
-          }
+          if (copiedData?.type === 'col' && copiedData.colId !== id) handlePasteCol(id)
+          else { setSelectedColId(id); showToast('已选中整列，可复制') }
         }
       }
     }
   }, [setSelectedRowId, setSelectedColId, showToast, copiedData, handlePasteRow, handlePasteCol])
 
-  const handleHeaderClick = useCallback((e: React.MouseEvent, type: 'row' | 'col', id: string) => {
-    const target = e.target as HTMLElement
-    const applied = tryApplyLabelFormat(
-      target,
-      (rowId, formats) => updateRowLabelFormat(rowId, formats),
-      (colId, formats) => updateColLabelFormat(colId, formats),
-    )
-    if (applied) return
-    handleTripleClick(type, id)
-  }, [updateRowLabelFormat, updateColLabelFormat, handleTripleClick])
+  const handleContextMenu = useCallback((e: React.MouseEvent, type: 'row' | 'col', id: string, index: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    let x = e.clientX, y = e.clientY
+    if (x + 180 > window.innerWidth) x = window.innerWidth - 180
+    if (y + 160 > window.innerHeight) y = window.innerHeight - 160
+    setCtxMenu({ visible: true, x, y, type, id, index })
+  }, [])
+
+  useEffect(() => {
+    if (!ctxMenu.visible) return
+    const close = () => setCtxMenu(prev => ({ ...prev, visible: false }))
+    const handleKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('click', close)
+    document.addEventListener('keydown', handleKey)
+    return () => { document.removeEventListener('click', close); document.removeEventListener('keydown', handleKey) }
+  }, [ctxMenu.visible])
+
+  const startEditColLabel = useCallback((colId: string) => {
+    const labels = sheet?.colLabels ?? {}
+    setEditingLabel(labels[colId] || '')
+    setEditingColId(colId)
+    setCtxMenu(prev => ({ ...prev, visible: false }))
+    setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-col-label-input]')
+      if (input) { input.focus(); input.select() }
+    }, 50)
+  }, [sheet])
+
+  const confirmEditColLabel = useCallback(() => {
+    if (!editingColId || !sheet) return
+    const trimmed = editingLabel.trim()
+    if (!trimmed) {
+      showToast('列名不能为空')
+      return
+    }
+    const labels = sheet.colLabels ?? {}
+    const duplicate = Object.entries(labels).some(([cid, lbl]) => cid !== editingColId && lbl === trimmed)
+    if (duplicate) {
+      showToast('列名已存在，请使用其他名称')
+      return
+    }
+    updateColLabel(editingColId, trimmed)
+    setEditingColId(null)
+    setEditingLabel('')
+  }, [editingColId, editingLabel, sheet, updateColLabel, showToast])
+
+  const cancelEditColLabel = useCallback(() => {
+    setEditingColId(null)
+    setEditingLabel('')
+  }, [])
+
+  const resetColLabel = useCallback((colId: string) => {
+    updateColLabel(colId, undefined)
+    updateHeaderStyle(`col-${colId}`, undefined)
+    setCtxMenu(prev => ({ ...prev, visible: false }))
+    showToast('已重置列名')
+  }, [updateColLabel, updateHeaderStyle, showToast])
+
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+        e.preventDefault()
+        setSearchVisible(true)
+        setTimeout(() => searchInputRef.current?.focus(), 50)
+      }
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [])
+
+  const doSearch = useCallback((text: string) => {
+    if (!sheet || !text.trim()) { setSearchMatches([]); setSearchIndex(0); return }
+    const lower = text.toLowerCase()
+    const matches: SearchMatch[] = []
+    for (const rowId of sheet.rowIds) {
+      for (const colId of sheet.colIds) {
+        const cell = sheet.cells[cellKey(rowId, colId)]
+        if (!cell) continue
+        const cellText = getCellText(cell)
+        const lowerCell = cellText.toLowerCase()
+        let offset = 0
+        while (true) {
+          const idx = lowerCell.indexOf(lower, offset)
+          if (idx === -1) break
+          matches.push({ rowId, colId, textOffset: idx, textLength: text.length })
+          offset = idx + 1
+        }
+      }
+    }
+    setSearchMatches(matches)
+    setSearchIndex(matches.length > 0 ? 0 : 0)
+  }, [sheet])
+
+  const onSearchInputChange = useCallback((value: string) => {
+    setSearchText(value)
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current)
+    searchDebounceRef.current = setTimeout(() => doSearch(value), 300)
+  }, [doSearch])
+
+  const closeSearch = useCallback(() => {
+    setSearchVisible(false)
+    setSearchText('')
+    setSearchMatches([])
+    setSearchIndex(0)
+  }, [])
+
+  const goToMatch = useCallback((idx: number) => {
+    if (searchMatches.length === 0) return
+    const newIdx = ((idx % searchMatches.length) + searchMatches.length) % searchMatches.length
+    setSearchIndex(newIdx)
+    const match = searchMatches[newIdx]
+    const cellEl = document.querySelector(`[data-cell-row="${match.rowId}"][data-cell-col="${match.colId}"]`)
+    if (cellEl) cellEl.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [searchMatches])
+
+  useEffect(() => {
+    if (!searchVisible || searchMatches.length === 0) return
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        goToMatch(searchIndex + (e.shiftKey ? -1 : 1))
+      } else if (e.key === 'Escape') {
+        closeSearch()
+      }
+    }
+    document.addEventListener('keydown', handleKey)
+    return () => document.removeEventListener('keydown', handleKey)
+  }, [searchVisible, searchMatches, searchIndex, goToMatch, closeSearch])
 
   if (!sheet) return <div className="flex-1 flex items-center justify-center text-weak">加载中...</div>
 
@@ -308,8 +342,30 @@ export const TableEditor: React.FC = () => {
     setSelectedCell(null)
   }
 
+  const headerStyles = sheet.headerStyles ?? {}
+  const currentMatch = searchMatches.length > 0 ? searchMatches[searchIndex] : null
+
   return (
-    <div className="h-full overflow-auto relative" onClick={handleBgClick}>
+    <div className="h-full overflow-auto relative" onClick={handleBgClick} ref={tableRef}>
+      {searchVisible && (
+        <div className="absolute top-2 left-1/2 -translate-x-1/2 z-50 bg-white/95 backdrop-blur-sm shadow-lg rounded-lg border border-gray-200 px-3 py-2 flex items-center gap-2" onClick={e => e.stopPropagation()}>
+          <Search size={14} className="text-gray-400 shrink-0" />
+          <input
+            ref={searchInputRef}
+            type="text"
+            value={searchText}
+            onChange={e => onSearchInputChange(e.target.value)}
+            placeholder="搜索..."
+            className="w-48 text-sm outline-none bg-transparent"
+          />
+          <span className="text-xs text-gray-400 whitespace-nowrap">
+            {searchMatches.length > 0 ? `${searchIndex + 1}/${searchMatches.length}` : searchText ? '未找到' : ''}
+          </span>
+          <button onClick={() => goToMatch(searchIndex - 1)} className="p-1 rounded hover:bg-gray-100 text-gray-500" disabled={searchMatches.length === 0}><ChevronLeft size={14} /></button>
+          <button onClick={() => goToMatch(searchIndex + 1)} className="p-1 rounded hover:bg-gray-100 text-gray-500" disabled={searchMatches.length === 0}><ChevronRight size={14} /></button>
+          <button onClick={closeSearch} className="p-1 rounded hover:bg-gray-100 text-gray-500"><X size={14} /></button>
+        </div>
+      )}
       <table className="border-collapse" style={{ tableLayout: 'fixed' }}>
         <thead>
           <tr>
@@ -318,37 +374,33 @@ export const TableEditor: React.FC = () => {
               const isColSelected = selectedColId === colId
               const showPasteHint = copiedData?.type === 'col' && copiedData.colId !== colId
               const effectiveWidth = getEffectiveColWidth(colId)
+              const colStyle = headerStyles[`col-${colId}`]
               const isEditing = editingColId === colId
-              const displayName = getColDisplayName(colId, i)
-              const colFormat = sheet.colLabelFormats?.[colId]
-              const colLabelStyle = colFormat ? charFormatsToStyle(colFormat) : undefined
+              const isSearchMatchCol = currentMatch && currentMatch.colId === colId
               return (
                 <th
                   key={colId}
-                  data-col-header="true"
-                  data-col-id={colId}
+                  data-col-header={colId}
                   className={`sticky top-0 z-20 border border-divider text-xs text-weak font-normal select-none group relative ${isColSelected ? 'bg-blue-100' : 'bg-gray-50'}`}
                   style={{ width: effectiveWidth, minWidth: effectiveWidth, height: 32 }}
-                  onClick={(e) => handleHeaderClick(e, 'col', colId)}
+                  onClick={() => handleTripleClick('col', colId)}
                   onContextMenu={e => handleContextMenu(e, 'col', colId, i)}
                   title={showPasteHint ? '点击三次粘贴整列' : undefined}
                 >
-                  <div className="flex items-center justify-center">
+                  <div className="flex items-center justify-center h-full" style={colStyle ? { fontFamily: colStyle.fontFamily, fontSize: colStyle.fontSize ? `${colStyle.fontSize}px` : undefined, color: colStyle.color, fontWeight: colStyle.bold ? 'bold' : undefined, fontStyle: colStyle.italic ? 'italic' : undefined, textDecoration: [colStyle.underline && 'underline', colStyle.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined } as React.CSSProperties : undefined}>
                     {isEditing ? (
                       <input
-                        ref={editInputRef}
-                        className="col-label-input"
+                        data-col-label-input="true"
+                        type="text"
                         value={editingLabel}
                         onChange={e => setEditingLabel(e.target.value)}
-                        onKeyDown={e => {
-                          if (e.key === 'Enter') { e.preventDefault(); handleFinishEditLabel() }
-                          if (e.key === 'Escape') { e.preventDefault(); handleCancelEditLabel() }
-                        }}
-                        onBlur={handleFinishEditLabel}
-                        onClick={e => e.stopPropagation()}
+                        onKeyDown={e => { if (e.key === 'Enter') confirmEditColLabel(); if (e.key === 'Escape') cancelEditColLabel() }}
+                        onBlur={confirmEditColLabel}
+                        className="w-full text-center text-xs outline-none border border-blue-400 rounded px-1 bg-white"
+                        style={colStyle ? { fontFamily: colStyle.fontFamily, fontSize: colStyle.fontSize ? `${colStyle.fontSize}px` : undefined, color: colStyle.color } : undefined}
                       />
                     ) : (
-                      <span className="truncate max-w-full px-1" style={colLabelStyle}>{displayName}</span>
+                      <span className="truncate">{getColDisplayLabel(colId, i)}</span>
                     )}
                     <div className="absolute right-0 top-0 opacity-0 group-hover:opacity-100 transition-opacity">
                       <DeleteColBtn colId={colId} />
@@ -368,20 +420,18 @@ export const TableEditor: React.FC = () => {
             const height = sheet.rowHeights[rowId] || 36
             const isRowSelected = selectedRowId === rowId
             const showPasteHint = copiedData?.type === 'row' && copiedData.rowId !== rowId
-            const rowFormat = sheet.rowLabelFormats?.[rowId]
-            const rowLabelStyle = rowFormat ? charFormatsToStyle(rowFormat) : undefined
+            const rowStyle = headerStyles[`row-${rowId}`]
             return (
               <tr key={rowId}>
                 <td
-                  data-row-header="true"
-                  data-row-id={rowId}
+                  data-row-header={rowId}
                   className={`sticky left-0 z-10 border border-divider text-xs text-weak text-center select-none group relative ${isRowSelected ? 'bg-blue-100' : 'bg-gray-50'}`}
-                  style={{ width: 48, minWidth: 48, height }}
-                  onClick={(e) => handleHeaderClick(e, 'row', rowId)}
+                  style={{ width: 48, minWidth: 48, height, ...(rowStyle ? { fontFamily: rowStyle.fontFamily, fontSize: rowStyle.fontSize ? `${rowStyle.fontSize}px` : undefined, color: rowStyle.color, fontWeight: rowStyle.bold ? 'bold' : undefined, fontStyle: rowStyle.italic ? 'italic' : undefined, textDecoration: [rowStyle.underline && 'underline', rowStyle.strikethrough && 'line-through'].filter(Boolean).join(' ') || undefined } : {}) }}
+                  onClick={() => handleTripleClick('row', rowId)}
                   onContextMenu={e => handleContextMenu(e, 'row', rowId, ri)}
                   title={showPasteHint ? '点击三次粘贴整行' : undefined}
                 >
-                  <span style={rowLabelStyle}>{ri + 1}</span>
+                  <span>{ri + 1}</span>
                   <div className="absolute bottom-0 right-0 opacity-0 group-hover:opacity-100 transition-opacity">
                     <DeleteRowBtn rowId={rowId} />
                   </div>
@@ -391,16 +441,18 @@ export const TableEditor: React.FC = () => {
                   const data = sheet.cells[cellKey(rowId, colId)]
                   const effectiveWidth = getEffectiveColWidth(colId)
                   const isHighlighted = isRowSelected || selectedColId === colId
+                  const isCurrentSearchMatch = currentMatch?.rowId === rowId && currentMatch?.colId === colId
                   return (
                     <td
                       key={colId}
                       data-cell="true"
-                      data-cell-key={cellKey(rowId, colId)}
+                      data-cell-row={rowId}
+                      data-cell-col={colId}
                       className={`border border-divider p-0 cell-break-word ${isHighlighted ? 'bg-blue-50/30' : ''}`}
                       style={{ width: effectiveWidth, minWidth: effectiveWidth, verticalAlign: 'top' }}
                     >
                       <CellWrapper rowId={rowId} height={height} data={data}>
-                        <TableCell rowId={rowId} colId={colId} data={data} width={effectiveWidth} rowIndex={ri} colIndex={ci} />
+                        <TableCell rowId={rowId} colId={colId} data={data} width={effectiveWidth} rowIndex={ri} colIndex={ci} searchHighlight={isCurrentSearchMatch ? { offset: currentMatch.textOffset, length: currentMatch.textLength } : undefined} />
                       </CellWrapper>
                     </td>
                   )
@@ -417,39 +469,24 @@ export const TableEditor: React.FC = () => {
           </tr>
         </tbody>
       </table>
-
-      {contextMenu.visible && (
+      {ctxMenu.visible && (
         <div
-          className="context-menu"
-          style={{ left: contextMenu.x, top: contextMenu.y }}
+          className="fixed bg-white shadow-xl rounded-lg border border-gray-200 py-1 z-[99999] animate-fade-in"
+          style={{ top: ctxMenu.y, left: ctxMenu.x, minWidth: 160 }}
           onClick={e => e.stopPropagation()}
         >
-          {contextMenu.type === 'row' && (
+          {ctxMenu.type === 'row' && (
             <>
-              <button className="context-menu-item" onClick={() => { addRowAtIndex(contextMenu.index); setContextMenu(defaultContextMenu) }}>
-                在上方插入一行
-              </button>
-              <button className="context-menu-item" onClick={() => { addRowAtIndex(contextMenu.index + 1); setContextMenu(defaultContextMenu) }}>
-                在下方插入一行
-              </button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertRowAt(ctxMenu.index); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在上方插入一行</button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertRowAt(ctxMenu.index + 1); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在下方插入一行</button>
             </>
           )}
-          {contextMenu.type === 'col' && (
+          {ctxMenu.type === 'col' && (
             <>
-              <button className="context-menu-item" onClick={() => { handleStartEditLabel(contextMenu.id) }}>
-                重命名
-              </button>
-              <button className="context-menu-item" onClick={() => { addColumnAtIndex(contextMenu.index); setContextMenu(defaultContextMenu) }}>
-                在左侧插入一列
-              </button>
-              <button className="context-menu-item" onClick={() => { addColumnAtIndex(contextMenu.index + 1); setContextMenu(defaultContextMenu) }}>
-                在右侧插入一列
-              </button>
-              {sheet.columnLabels[contextMenu.id] && (
-                <button className="context-menu-item" onClick={() => { resetColumnLabel(contextMenu.id); setContextMenu(defaultContextMenu) }}>
-                  重置列名
-                </button>
-              )}
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { startEditColLabel(ctxMenu.id) }}>重命名</button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertColAt(ctxMenu.index); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在左侧插入一列</button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertColAt(ctxMenu.index + 1); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在右侧插入一列</button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { resetColLabel(ctxMenu.id) }}>重置列名</button>
             </>
           )}
         </div>

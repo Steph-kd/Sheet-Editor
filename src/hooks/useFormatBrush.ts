@@ -1,18 +1,11 @@
 import { useState, useCallback, useEffect } from 'react'
 import { CharFormats } from '@/types/table'
+import { useTableStore } from '@/stores/useTableStore'
 
 const formatBrushState = {
   isActive: false,
   copiedFormats: null as CharFormats | null,
   isPersistent: false,
-}
-
-function syncBodyClass() {
-  if (formatBrushState.isActive) {
-    document.body.classList.add('format-brush-active')
-  } else {
-    document.body.classList.remove('format-brush-active')
-  }
 }
 
 export function getFormatBrushState() {
@@ -25,50 +18,33 @@ export function consumeFormatBrush(): CharFormats | null {
   if (!formatBrushState.isPersistent) {
     formatBrushState.isActive = false
     formatBrushState.copiedFormats = null
-    syncBodyClass()
   }
   return result
 }
 
-export function tryApplyLabelFormat(
-  element: HTMLElement,
-  onApplyRowLabel: (rowId: string, formats: CharFormats) => void,
-  onApplyColLabel: (colId: string, formats: CharFormats) => void,
-): boolean {
+function extractCharFormats(formats: CharFormats): CharFormats {
+  return {
+    bold: formats.bold,
+    italic: formats.italic,
+    underline: formats.underline,
+    strikethrough: formats.strikethrough,
+    fontFamily: formats.fontFamily,
+    fontSize: formats.fontSize,
+    color: formats.color,
+  }
+}
+
+function applyFormatToHeader(type: 'row' | 'col', id: string): boolean {
   if (!formatBrushState.isActive || !formatBrushState.copiedFormats) return false
-  const wasPersistent = formatBrushState.isPersistent
-
-  const rowHeader = element.closest('[data-row-header]') as HTMLElement
-  if (rowHeader) {
-    const rowId = rowHeader.getAttribute('data-row-id')
-    if (rowId) {
-      onApplyRowLabel(rowId, { ...formatBrushState.copiedFormats })
-      if (!wasPersistent) {
-        formatBrushState.isActive = false
-        formatBrushState.copiedFormats = null
-        syncBodyClass()
-        window.dispatchEvent(new CustomEvent('formatbrush-consumed'))
-      }
-      return true
-    }
+  const key = type === 'row' ? `row-${id}` : `col-${id}`
+  const formats = extractCharFormats(formatBrushState.copiedFormats)
+  useTableStore.getState().updateHeaderStyle(key, formats)
+  if (!formatBrushState.isPersistent) {
+    formatBrushState.isActive = false
+    formatBrushState.copiedFormats = null
   }
-
-  const colHeader = element.closest('[data-col-header]') as HTMLElement
-  if (colHeader) {
-    const colId = colHeader.getAttribute('data-col-id')
-    if (colId) {
-      onApplyColLabel(colId, { ...formatBrushState.copiedFormats })
-      if (!wasPersistent) {
-        formatBrushState.isActive = false
-        formatBrushState.copiedFormats = null
-        syncBodyClass()
-        window.dispatchEvent(new CustomEvent('formatbrush-consumed'))
-      }
-      return true
-    }
-  }
-
-  return false
+  window.dispatchEvent(new Event('formatbrush-consumed'))
+  return true
 }
 
 export function useFormatBrush() {
@@ -83,7 +59,6 @@ export function useFormatBrush() {
     formatBrushState.isActive = true
     formatBrushState.copiedFormats = { ...formats }
     formatBrushState.isPersistent = false
-    syncBodyClass()
   }, [])
 
   const applyFormat = useCallback((): CharFormats | null => {
@@ -94,7 +69,6 @@ export function useFormatBrush() {
       setCopiedFormats(null)
       formatBrushState.isActive = false
       formatBrushState.copiedFormats = null
-      syncBodyClass()
     }
     return result
   }, [copiedFormats, isPersistent])
@@ -106,7 +80,6 @@ export function useFormatBrush() {
     formatBrushState.isActive = false
     formatBrushState.isPersistent = false
     formatBrushState.copiedFormats = null
-    syncBodyClass()
   }, [])
 
   const togglePersistent = useCallback(() => {
@@ -123,6 +96,50 @@ export function useFormatBrush() {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [isActive, reset])
+
+  useEffect(() => {
+    if (!isActive) {
+      document.body.classList.remove('format-brush-active')
+      return
+    }
+    document.body.classList.add('format-brush-active')
+    const handleClick = (e: MouseEvent) => {
+      const target = e.target as HTMLElement
+      const rowHeader = target.closest('[data-row-header]') as HTMLElement | null
+      const colHeader = target.closest('[data-col-header]') as HTMLElement | null
+      if (rowHeader) {
+        const rowId = rowHeader.getAttribute('data-row-header')
+        if (rowId) {
+          e.preventDefault()
+          e.stopPropagation()
+          applyFormatToHeader('row', rowId)
+        }
+      } else if (colHeader) {
+        const colId = colHeader.getAttribute('data-col-header')
+        if (colId) {
+          e.preventDefault()
+          e.stopPropagation()
+          applyFormatToHeader('col', colId)
+        }
+      }
+    }
+    document.addEventListener('click', handleClick, true)
+    return () => {
+      document.removeEventListener('click', handleClick, true)
+    }
+  }, [isActive])
+
+  useEffect(() => {
+    const onConsumed = () => {
+      if (!formatBrushState.isPersistent) {
+        setIsActive(false)
+        setCopiedFormats(null)
+        setIsPersistent(false)
+      }
+    }
+    window.addEventListener('formatbrush-consumed', onConsumed)
+    return () => window.removeEventListener('formatbrush-consumed', onConsumed)
+  }, [])
 
   return {
     isActive,

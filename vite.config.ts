@@ -15,6 +15,7 @@ export default defineConfig({
     host: '0.0.0.0',
   },
   build: {
+    modulePreload: { polyfill: false },
     rollupOptions: {
       output: {
         manualChunks: {

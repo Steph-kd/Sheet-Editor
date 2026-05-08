@@ -338,16 +338,30 @@ function setupAutoUpdater() {
     }).catch(() => {})
   })
 
-  autoUpdater.on('error', () => {})
+  autoUpdater.on('error', (err) => {
+    console.error('[自动更新] 错误:', err?.message || err)
+  })
 
-  ipcMain.handle('check-for-updates', () => {
-    if (!autoUpdater) return { available: false }
+  ipcMain.handle('check-for-updates', async () => {
+    if (!autoUpdater) {
+      return { status: 'unavailable', message: '当前为开发模式，不支持自动更新' }
+    }
     remindLaterToday = false
-    return autoUpdater.checkForUpdates().then((result) => {
-      return { available: !!result }
-    }).catch(() => {
-      return { available: false }
-    })
+    try {
+      const result = await autoUpdater.checkForUpdates()
+      if (result && result.updateInfo) {
+        const currentVersion = app.getVersion()
+        const remoteVersion = result.updateInfo.version
+        if (remoteVersion && remoteVersion !== currentVersion) {
+          return { status: 'available', version: remoteVersion, currentVersion }
+        }
+        return { status: 'latest', currentVersion }
+      }
+      return { status: 'latest', currentVersion: app.getVersion() }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      return { status: 'error', message: msg || '网络连接失败，请稍后重试' }
+    }
   })
 
   setTimeout(() => {

@@ -7,7 +7,7 @@ import { useAuthStore } from '@/stores/useAuthStore'
 import { ExportMenu } from '@/components/common/ExportMenu'
 import { cellKey, createDefaultCellData } from '@/types/table'
 import { PasteRowCommand, PasteColCommand } from '@/commands'
-import { Undo2, Redo2, Link, MoreVertical, Rows3, Columns3, User, LogOut, KeyRound, Mail } from 'lucide-react'
+import { Undo2, Redo2, Link, MoreVertical, Rows3, Columns3, User, LogOut, KeyRound, Mail, RefreshCw } from 'lucide-react'
 import { Tooltip } from '@/components/common/Tooltip'
 
 export const Header: React.FC = () => {
@@ -38,6 +38,8 @@ export const Header: React.FC = () => {
   const [menuPos, setMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
   const [userMenuOpen, setUserMenuOpen] = useState(false)
   const [userMenuPos, setUserMenuPos] = useState<{ top: number; left: number }>({ top: 0, left: 0 })
+  const [checkingUpdate, setCheckingUpdate] = useState(false)
+  const [updateDialog, setUpdateDialog] = useState<{ show: boolean; title: string; message: string; canUpdate?: boolean }>({ show: false, title: '', message: '' })
   const inputRef = useRef<HTMLInputElement>(null)
   const menuBtnRef = useRef<HTMLButtonElement>(null)
   const userBtnRef = useRef<HTMLButtonElement>(null)
@@ -164,6 +166,31 @@ export const Header: React.FC = () => {
     showToast('已退出登录')
   }
 
+  const handleCheckForUpdates = async () => {
+    const api = (window as unknown as { electronAPI?: { checkForUpdates?: () => Promise<unknown> } }).electronAPI
+    if (!api?.checkForUpdates) {
+      showToast('当前环境不支持自动更新')
+      return
+    }
+    setCheckingUpdate(true)
+    try {
+      const result = await api.checkForUpdates() as { status: string; version?: string; currentVersion?: string; message?: string }
+      if (result.status === 'available') {
+        setUpdateDialog({ show: true, title: '发现新版本', message: `发现新版本 v${result.version}（当前 v${result.currentVersion}），是否立即下载更新？`, canUpdate: true })
+      } else if (result.status === 'latest') {
+        setUpdateDialog({ show: true, title: '检查更新', message: `当前已是最新版本（v${result.currentVersion}）` })
+      } else if (result.status === 'error') {
+        setUpdateDialog({ show: true, title: '检查更新', message: result.message || '网络连接失败，请稍后重试' })
+      } else {
+        setUpdateDialog({ show: true, title: '检查更新', message: result.message || '当前环境不支持自动更新' })
+      }
+    } catch {
+      setUpdateDialog({ show: true, title: '检查更新', message: '网络连接失败，请稍后重试' })
+    } finally {
+      setCheckingUpdate(false)
+    }
+  }
+
   return (
     <div className="flex items-center justify-between px-4 py-2 bg-white shadow-card rounded-btn-lg mx-2 mt-2 mb-1">
       <div className="flex items-center gap-2">
@@ -227,6 +254,15 @@ export const Header: React.FC = () => {
           </button>
         </Tooltip>
         <ExportMenu />
+        <Tooltip text="检查更新" position="bottom">
+          <button
+            onClick={handleCheckForUpdates}
+            disabled={checkingUpdate}
+            className={`p-2 rounded-btn-sm transition-colors btn-press ${checkingUpdate ? 'text-weak cursor-wait' : 'text-aux hover:bg-gray-100 hover:text-body'}`}
+          >
+            <RefreshCw size={16} className={checkingUpdate ? 'animate-spin' : ''} />
+          </button>
+        </Tooltip>
         <div className="w-px h-5 bg-divider mx-1" />
         {isAuthenticated ? (
           <div className="relative">
@@ -265,6 +301,25 @@ export const Header: React.FC = () => {
           </div>
         )}
       </div>
+
+      {updateDialog.show && (
+        <div className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/30" onClick={() => setUpdateDialog(prev => ({ ...prev, show: false }))}>
+          <div className="bg-white rounded-btn-lg shadow-2xl border border-divider p-6 min-w-[320px] max-w-[400px]" onClick={e => e.stopPropagation()}>
+            <h3 className="text-base font-medium text-title mb-2">{updateDialog.title}</h3>
+            <p className="text-sm text-aux mb-5">{updateDialog.message}</p>
+            <div className="flex justify-end gap-2">
+              {updateDialog.canUpdate ? (
+                <>
+                  <button onClick={() => setUpdateDialog(prev => ({ ...prev, show: false }))} className="px-4 py-2 text-sm text-aux hover:bg-gray-100 rounded-btn-sm transition-colors">以后再说</button>
+                  <button onClick={() => { setUpdateDialog(prev => ({ ...prev, show: false })) }} className="px-4 py-2 text-sm text-white bg-primary hover:bg-blue-600 rounded-btn-sm transition-colors">立即更新</button>
+                </>
+              ) : (
+                <button onClick={() => setUpdateDialog(prev => ({ ...prev, show: false }))} className="px-4 py-2 text-sm text-white bg-primary hover:bg-blue-600 rounded-btn-sm transition-colors">确定</button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

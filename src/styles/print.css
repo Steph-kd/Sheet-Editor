@@ -102,5 +102,13 @@
 
   .print-scale-wrapper {
     overflow: visible !important;
+    display: flex !important;
+    justify-content: center !important;
+    width: 100% !important;
+  }
+
+  .print-scale-wrapper table {
+    transform: none !important;
+    flex-shrink: 0 !important;
   }
 }

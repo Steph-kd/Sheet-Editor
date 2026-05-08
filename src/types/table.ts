@@ -44,6 +44,7 @@ export interface Sheet {
   rowHeights: Record<string, number>
   cells: Record<string, CellData>
   colLabels?: Record<string, string>
+  rowLabels?: Record<string, string>
   headerStyles?: Record<string, CharFormats>
   createdAt: number
   updatedAt: number

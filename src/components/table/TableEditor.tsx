@@ -91,6 +91,7 @@ export const TableEditor: React.FC = () => {
   const insertRowAt = useTableStore(s => s.insertRowAt)
   const insertColAt = useTableStore(s => s.insertColAt)
   const updateColLabel = useTableStore(s => s.updateColLabel)
+  const updateRowLabel = useTableStore(s => s.updateRowLabel)
   const updateHeaderStyle = useTableStore(s => s.updateHeaderStyle)
   const { onMouseDown } = useResize()
   const clickTimers = useRef<Record<string, { count: number; timer: ReturnType<typeof setTimeout> }>>({})
@@ -99,6 +100,8 @@ export const TableEditor: React.FC = () => {
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState>({ visible: false, x: 0, y: 0, type: 'row', id: '', index: 0 })
   const [editingColId, setEditingColId] = useState<string | null>(null)
   const [editingLabel, setEditingLabel] = useState('')
+  const [editingRowId, setEditingRowId] = useState<string | null>(null)
+  const [editingRowLabel, setEditingRowLabel] = useState('')
   const [searchVisible, setSearchVisible] = useState(false)
   const [searchText, setSearchText] = useState('')
   const [searchMatches, setSearchMatches] = useState<SearchMatch[]>([])
@@ -264,6 +267,52 @@ export const TableEditor: React.FC = () => {
     showToast('已重置列名')
   }, [updateColLabel, updateHeaderStyle, showToast])
 
+  const getRowDisplayLabel = useCallback((rowId: string, index: number): string => {
+    const labels = sheet?.rowLabels ?? {}
+    return labels[rowId] || String(index + 1)
+  }, [sheet])
+
+  const startEditRowLabel = useCallback((rowId: string) => {
+    const labels = sheet?.rowLabels ?? {}
+    setEditingRowLabel(labels[rowId] || '')
+    setEditingRowId(rowId)
+    setCtxMenu(prev => ({ ...prev, visible: false }))
+    setTimeout(() => {
+      const input = document.querySelector<HTMLInputElement>('[data-row-label-input]')
+      if (input) { input.focus(); input.select() }
+    }, 50)
+  }, [sheet])
+
+  const confirmEditRowLabel = useCallback(() => {
+    if (!editingRowId || !sheet) return
+    const trimmed = editingRowLabel.trim()
+    if (!trimmed) {
+      showToast('行名不能为空')
+      return
+    }
+    const labels = sheet.rowLabels ?? {}
+    const duplicate = Object.entries(labels).some(([rid, lbl]) => rid !== editingRowId && lbl === trimmed)
+    if (duplicate) {
+      showToast('行名已存在，请使用其他名称')
+      return
+    }
+    updateRowLabel(editingRowId, trimmed)
+    setEditingRowId(null)
+    setEditingRowLabel('')
+  }, [editingRowId, editingRowLabel, sheet, updateRowLabel, showToast])
+
+  const cancelEditRowLabel = useCallback(() => {
+    setEditingRowId(null)
+    setEditingRowLabel('')
+  }, [])
+
+  const resetRowLabel = useCallback((rowId: string) => {
+    updateRowLabel(rowId, undefined)
+    updateHeaderStyle(`row-${rowId}`, undefined)
+    setCtxMenu(prev => ({ ...prev, visible: false }))
+    showToast('已重置行名')
+  }, [updateRowLabel, updateHeaderStyle, showToast])
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
@@ -421,6 +470,7 @@ export const TableEditor: React.FC = () => {
             const isRowSelected = selectedRowId === rowId
             const showPasteHint = copiedData?.type === 'row' && copiedData.rowId !== rowId
             const rowStyle = headerStyles[`row-${rowId}`]
+            const isEditingRow = editingRowId === rowId
             return (
               <tr key={rowId}>
                 <td
@@ -431,7 +481,20 @@ export const TableEditor: React.FC = () => {
                   onContextMenu={e => handleContextMenu(e, 'row', rowId, ri)}
                   title={showPasteHint ? '点击三次粘贴整行' : undefined}
                 >
-                  <span>{ri + 1}</span>
+                  {isEditingRow ? (
+                    <input
+                      data-row-label-input="true"
+                      type="text"
+                      value={editingRowLabel}
+                      onChange={e => setEditingRowLabel(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Enter') confirmEditRowLabel(); if (e.key === 'Escape') cancelEditRowLabel() }}
+                      onBlur={confirmEditRowLabel}
+                      className="w-full text-center text-xs outline-none border border-blue-400 rounded px-1 bg-white"
+                      style={rowStyle ? { fontFamily: rowStyle.fontFamily, fontSize: rowStyle.fontSize ? `${rowStyle.fontSize}px` : undefined, color: rowStyle.color } : undefined}
+                    />
+                  ) : (
+                    <span className="truncate">{getRowDisplayLabel(rowId, ri)}</span>
+                  )}
                   <div className="absolute bottom-0 right-0 opacity-0 group-hover:opacity-100 transition-opacity">
                     <DeleteRowBtn rowId={rowId} />
                   </div>
@@ -477,8 +540,10 @@ export const TableEditor: React.FC = () => {
         >
           {ctxMenu.type === 'row' && (
             <>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { startEditRowLabel(ctxMenu.id) }}>重命名</button>
               <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertRowAt(ctxMenu.index); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在上方插入一行</button>
               <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { insertRowAt(ctxMenu.index + 1); setCtxMenu(prev => ({ ...prev, visible: false })) }}>在下方插入一行</button>
+              <button className="w-full text-left text-sm px-4 py-2 hover:bg-blue-50 text-gray-700" onClick={() => { resetRowLabel(ctxMenu.id) }}>重置行名</button>
             </>
           )}
           {ctxMenu.type === 'col' && (

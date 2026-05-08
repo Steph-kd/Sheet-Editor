@@ -1,0 +1,106 @@
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 10mm;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body {
+    background: white !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .titlebar,
+  .titlebar-divider,
+  .topbar-hover-zone,
+  .topbar-hover-picker,
+  [class*="fixed bottom-0"],
+  [class*="animate-slide-up"],
+  .shadow-card.z-40,
+  .toast-container,
+  #export-menu-panel,
+  #header-menu-panel,
+  #user-menu-panel,
+  #context-menu,
+  [data-row-header] .group .opacity-0,
+  .resize-handle-row,
+  .resize-handle-col,
+  .btn-press,
+  button,
+  nav,
+  aside {
+    display: none !important;
+  }
+
+  .h-screen {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+  }
+
+  .h-screen > .flex.flex-col {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+
+  .flex-1.mx-2.mb-2 {
+    margin: 0 !important;
+    overflow: visible !important;
+    flex: none !important;
+  }
+
+  .bg-white.rounded-btn-lg.shadow-card.overflow-hidden {
+    overflow: visible !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    flex: none !important;
+  }
+
+  .h-full.overflow-auto.relative {
+    overflow: visible !important;
+    height: auto !important;
+  }
+
+  table {
+    width: 100% !important;
+    table-layout: auto !important;
+    page-break-inside: auto;
+  }
+
+  thead {
+    display: table-header-group !important;
+  }
+
+  tr {
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  th,
+  td {
+    print-color-adjust: exact !important;
+    -webkit-print-color-adjust: exact !important;
+  }
+
+  .sticky {
+    position: static !important;
+  }
+
+  .z-10,
+  .z-20 {
+    z-index: auto !important;
+  }
+
+  @page {
+    size: A4;
+  }
+
+  .print-scale-wrapper {
+    overflow: visible !important;
+  }
+}

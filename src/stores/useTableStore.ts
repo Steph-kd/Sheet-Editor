@@ -34,6 +34,7 @@ interface TableState {
   updateRowHeight: (rowId: string, height: number) => void
   updateColumnWidth: (colId: string, width: number) => void
   updateColLabel: (colId: string, label: string | undefined) => void
+  updateRowLabel: (rowId: string, label: string | undefined) => void
   updateHeaderStyle: (key: string, formats: CharFormats | undefined) => void
 
   setSelectedCell: (cell: SelectedCell | null) => void
@@ -315,6 +316,21 @@ export const useTableStore = create<TableState>((set, get) => ({
       colLabels[colId] = label
     }
     const updated = { ...sheet, colLabels, updatedAt: Date.now() }
+    const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
+    set({ document: { ...document, sheets, updatedAt: Date.now() } })
+  },
+
+  updateRowLabel: (rowId, label) => {
+    const sheet = get().getActiveSheet()
+    const { document } = get()
+    if (!sheet || !document) return
+    const rowLabels = { ...(sheet.rowLabels ?? {}) }
+    if (label === undefined) {
+      delete rowLabels[rowId]
+    } else {
+      rowLabels[rowId] = label
+    }
+    const updated = { ...sheet, rowLabels, updatedAt: Date.now() }
     const sheets = document.sheets.map(s => s.id === sheet.id ? updated : s)
     set({ document: { ...document, sheets, updatedAt: Date.now() } })
   },

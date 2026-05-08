@@ -55,6 +55,12 @@ export const ExportMenu: React.FC = () => {
     setOpen(false)
   }
 
+  const handlePDF = () => {
+    setOpen(false)
+    showToast('请在打印对话框中选择"另存为PDF"完成导出')
+    setTimeout(() => window.print(), 300)
+  }
+
   return (
     <Tooltip text="导出" position="bottom">
       <div>
@@ -85,6 +91,13 @@ export const ExportMenu: React.FC = () => {
             >
               <FileText size={14} />
               导出Word
+            </button>
+            <button
+              onClick={handlePDF}
+              className="flex items-center gap-2 w-full px-4 py-2 text-sm text-body hover:bg-gray-50 transition-colors"
+            >
+              <FileText size={14} />
+              导出PDF
             </button>
           </div>
         )}

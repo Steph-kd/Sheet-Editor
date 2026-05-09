@@ -9,10 +9,14 @@
     print-color-adjust: exact !important;
   }
 
-  body {
+  body,
+  html {
     background: white !important;
     margin: 0 !important;
     padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    display: block !important;
   }
 
   .titlebar,
@@ -41,17 +45,20 @@
     height: auto !important;
     min-height: 0 !important;
     overflow: visible !important;
+    display: block !important;
   }
 
   .h-screen > .flex.flex-col {
     height: auto !important;
     min-height: 0 !important;
+    display: block !important;
   }
 
   .flex-1.mx-2.mb-2 {
     margin: 0 !important;
     overflow: visible !important;
     flex: none !important;
+    display: block !important;
   }
 
   .bg-white.rounded-btn-lg.shadow-card.overflow-hidden {
@@ -59,21 +66,29 @@
     border-radius: 0 !important;
     box-shadow: none !important;
     flex: none !important;
+    display: block !important;
   }
 
   .h-full.overflow-auto.relative {
     overflow: visible !important;
     height: auto !important;
+    display: block !important;
   }
 
   table {
-    width: 100% !important;
+    margin-left: auto !important;
+    margin-right: auto !important;
+    border-collapse: collapse !important;
     table-layout: auto !important;
     page-break-inside: auto;
   }
 
   thead {
     display: table-header-group !important;
+  }
+
+  tfoot {
+    display: table-footer-group !important;
   }
 
   tr {
@@ -94,21 +109,5 @@
   .z-10,
   .z-20 {
     z-index: auto !important;
-  }
-
-  @page {
-    size: A4;
-  }
-
-  .print-scale-wrapper {
-    overflow: visible !important;
-    display: flex !important;
-    justify-content: center !important;
-    width: 100% !important;
-  }
-
-  .print-scale-wrapper table {
-    transform: none !important;
-    flex-shrink: 0 !important;
   }
 }

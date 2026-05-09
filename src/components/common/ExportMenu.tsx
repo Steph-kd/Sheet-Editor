@@ -59,54 +59,20 @@ export const ExportMenu: React.FC = () => {
     setOpen(false)
     const tableContainer = document.querySelector('.h-full.overflow-auto.relative') as HTMLElement | null
     const tableEl = tableContainer?.querySelector('table') as HTMLElement | null
-    let scaleWrapper: HTMLElement | null = null
 
     if (tableEl) {
       const tableWidth = tableEl.scrollWidth
-      const a4UsablePx = 794
+      const a4UsablePx = 718
 
       if (tableWidth > a4UsablePx) {
-        let scale = a4UsablePx / tableWidth
-
-        if (scale < 0.4) {
-          scale = 0.4
-        }
-
-        const originalHeight = tableEl.scrollHeight
-
-        scaleWrapper = document.createElement('div')
-        scaleWrapper.className = 'print-scale-wrapper'
-        scaleWrapper.style.transformOrigin = 'top left'
-        scaleWrapper.style.width = `${tableWidth}px`
-        tableEl.parentNode!.insertBefore(scaleWrapper, tableEl)
-        scaleWrapper.appendChild(tableEl)
-
-        scaleWrapper.style.transform = `scale(${scale})`
-
-        const renderedWidth = scaleWrapper.getBoundingClientRect().width
-        if (renderedWidth > a4UsablePx) {
-          const finalScale = scale * (a4UsablePx / renderedWidth)
-          scale = finalScale
-          scaleWrapper.style.transform = `scale(${scale})`
-        }
-
-        const renderedWidth2 = scaleWrapper.getBoundingClientRect().width
-        if (renderedWidth2 > a4UsablePx) {
-          const finalScale2 = scale * (a4UsablePx / renderedWidth2)
-          scale = finalScale2
-          scaleWrapper.style.transform = `scale(${scale})`
-        }
-
-        const heightCompensation = originalHeight * (1 - scale)
-        scaleWrapper.style.marginBottom = `-${heightCompensation}px`
-        scaleWrapper.dataset.heightComp = String(heightCompensation)
+        const appliedZoom = Math.max(0.4, a4UsablePx / tableWidth)
+        tableEl.style.zoom = appliedZoom.toString()
       }
     }
 
     const cleanup = () => {
-      if (scaleWrapper && tableEl) {
-        scaleWrapper.parentNode!.insertBefore(tableEl, scaleWrapper)
-        scaleWrapper.remove()
+      if (tableEl) {
+        tableEl.style.zoom = ''
       }
       window.removeEventListener('afterprint', cleanup)
     }

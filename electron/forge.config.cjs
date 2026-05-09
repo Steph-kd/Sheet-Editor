@@ -5,10 +5,9 @@ const { MakerBase } = require('@electron-forge/maker-base')
 const iconPath = path.resolve(__dirname, '../public/icon.ico')
 
 function generateAppUpdateYml(dir) {
-  const pkg = require(path.resolve(__dirname, '../package.json'))
-  const ymlContent = `provider: generic
-url: https://github.com/Steph-kd/Sheet-Editor/releases/download/latest
-version: ${pkg.version}
+  const ymlContent = `provider: github
+owner: Steph-kd
+repo: Sheet-Editor
 `
   const resourcesDir = path.join(dir, 'resources')
   if (!fs.existsSync(resourcesDir)) {
@@ -45,8 +44,9 @@ class NsisMaker extends MakerBase {
         productName: '简易表格',
         executableName: 'etable',
         publish: {
-          provider: 'generic',
-          url: 'https://github.com/Steph-kd/Sheet-Editor/releases/download/latest',
+          provider: 'github',
+          owner: 'Steph-kd',
+          repo: 'Sheet-Editor',
         },
         win: {
           icon: iconPath,

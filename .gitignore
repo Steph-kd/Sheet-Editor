@@ -41,3 +41,8 @@ out/
 # Capacitor
 android/
 ios/
+
+# Environment variables (secrets - do not commit)
+.env
+.env.local
+.env.*.local

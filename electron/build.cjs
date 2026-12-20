@@ -2,8 +2,8 @@ const fs = require('fs')
 const path = require('path')
 
 const PROJECT_DIR = path.resolve(__dirname, '..')
-const MAKE_OUT = 'E:\\etable-make'
-const ICON_COPY = 'E:\\etable-icon.ico'
+const MAKE_OUT = path.join(PROJECT_DIR, 'out')
+const ICON_COPY = path.join(MAKE_OUT, 'etable-icon.ico')
 
 if (!fs.existsSync(MAKE_OUT)) {
   fs.mkdirSync(MAKE_OUT, { recursive: true })

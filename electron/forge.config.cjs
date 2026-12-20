@@ -82,7 +82,7 @@ const config = {
     asar: true,
     extraResource: [],
     win32metadata: {
-      CompanyName: 'Steph',
+      CompanyName: 'EasySheet',
       FileDescription: '在线编辑表格',
       OriginalFilename: 'etable.exe',
       ProductName: '简易表格',
